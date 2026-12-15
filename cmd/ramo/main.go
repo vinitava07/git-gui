@@ -67,6 +67,7 @@ type client struct {
 	lines           []string
 	notice          string
 	busy            bool
+	busyAction      int
 	cancel          context.CancelFunc
 	results         chan result
 	picked          chan selection
@@ -110,7 +111,11 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		c.browser.close()
 	}
 	c.busy = true
+	c.busyAction = action
 	c.notice = ""
+	if action == pushRemote || action == publishRemote {
+		c.notice = "Pushing..."
+	}
 	timeout := 30 * time.Second
 	if isRemoteAction(action) {
 		timeout = 5 * time.Minute
@@ -188,6 +193,7 @@ func (c *client) update(g layout.Context) {
 	select {
 	case r := <-c.results:
 		c.busy = false
+		c.busyAction = 0
 		if r.uncommitted {
 			c.view = r.view
 			c.lists[0].Position = layout.Position{}

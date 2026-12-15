@@ -113,7 +113,7 @@ func (c *client) button(i int, s string) layout.FlexChild {
 				icon = minusIcon
 			}
 		}
-		disabled := (i == pushRemote && (c.remote.Branch == "" || len(c.remote.Remotes) == 0)) || (i == stashes && c.state.Root == "") || ((i == fetchRemote || i == pullRemote) && c.state.Root == "") || (i == branches && c.state.Root == "") || (i == commit && !c.canCommit()) || (i == toggle && len(c.marks.checked) == 0)
+		disabled := (i == pushRemote && ((c.remote.Branch == "" || len(c.remote.Remotes) == 0) || c.busyAction == pushRemote || c.busyAction == publishRemote)) || (i == stashes && c.state.Root == "") || ((i == fetchRemote || i == pullRemote) && c.state.Root == "") || (i == branches && c.state.Root == "") || (i == commit && !c.canCommit()) || (i == toggle && len(c.marks.checked) == 0)
 		if disabled {
 			g = g.Disabled()
 			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border
@@ -161,12 +161,21 @@ func (c *client) tabs(g ctx) dim {
 	s := c.state
 	notice := c.notice
 	if c.busy {
-		notice = "Working…"
+		if c.busyAction == pushRemote || c.busyAction == publishRemote {
+			notice = "Pushing..."
+		} else {
+			notice = "Working..."
+		}
 	}
 	return layout.Inset{Bottom: 7, Right: 8}.Layout(g, func(g ctx) dim {
 		return horizontal.Layout(g, c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)),
 			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(4, "History"), c.button(committed, "Committed"), c.button(stashes, "Stashes"),
-			layout.Flexed(1, padding(12, 0, c.label(notice, 13, c.colors.ink))),
+			layout.Flexed(1, func(g ctx) dim {
+				if notice == "Pushing..." || notice == "Push complete." {
+					return layout.E.Layout(g, surface(c.colors.addBG, 0, 4, padding(10, 5, c.title(notice, 12, c.colors.added))))
+				}
+				return padding(12, 0, c.label(notice, 13, c.colors.ink))(g)
+			}),
 			c.button(branches, c.branchTitle()))
 	})
 }
