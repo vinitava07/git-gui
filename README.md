@@ -87,3 +87,7 @@ Ramo builds as a native desktop application. Gio renders the interface, and the 
 Opening a folder resolves the repository root and loads a snapshot of the current branch, changed files, and preview. Git operations run in background goroutines and return through channels. The window event loop applies the results and renders the next frame. A new file preview cancels the previous request. The unified and side-by-side views render the same Git diff.
 
 See [AGENTS.md](AGENTS.md) for the code map, execution flow, and behavior to preserve when changing the project.
+
+## License
+
+Ramo is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the original project attribution.
