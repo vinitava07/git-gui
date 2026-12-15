@@ -29,6 +29,12 @@ Staging updates the Git index immediately. Renames appear as separate deletions 
 Local Git operations run in the background with a 30-second timeout. Each preview is limited to 512 KiB.
 Committing runs the repository's normal Git hooks.
 
+## Committed
+
+Open **Committed** to inspect commits on the current branch that are absent from locally known remote-tracking branches. Select a commit and a file to view its diff. **Fetch** updates what Ramo knows about the remote.
+
+Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks for confirmation, moves the branch back one commit, and opens **Staged**. Existing staged and unstaged edits are preserved. Review or unstage individual files, then edit the commit summary and commit again. The previous tip is recorded in `ORIG_HEAD`.
+
 ## Sync and publish
 
 Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. **Pull** updates the checked-out branch from its configured upstream when Git can fast-forward. If the histories diverge, Ramo displays Git's error. Both actions use your existing Git credentials and refresh the repository view when finished.

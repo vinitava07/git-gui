@@ -43,3 +43,31 @@ func TestRevisionViews(t *testing.T) {
 		t.Fatal("cancel must close confirmation")
 	}
 }
+
+func TestUncommitConfirmationAndStagedTransition(t *testing.T) {
+	c := client{view: git.Committed, results: make(chan result, 1)}
+	c.remote.Branch = "main"
+	tip := git.Revision{ID: "tip", Subject: "Update project"}
+	older := git.Revision{ID: "older"}
+	c.revisions.populate(revisionData{entries: []git.Revision{tip, older}, selected: older})
+	if c.canUncommit() {
+		t.Fatal("older commit should not be eligible")
+	}
+	c.revisions.data.selected = tip
+	c.revisions.uncommit.Click()
+	c.update(layout.Context{})
+	if !c.revisions.confirmUncommit || c.busy {
+		t.Fatal("expected confirmation before Git runs")
+	}
+	c.revisions.cancel.Click()
+	c.update(layout.Context{})
+	if c.revisions.confirmUncommit {
+		t.Fatal("cancel did not clear confirmation")
+	}
+	snapshot := git.Snapshot{StagedCount: 1, Files: []git.File{{Path: "project.txt", Code: "M "}}, Selected: "project.txt"}
+	c.results <- result{view: git.Staged, uncommitted: true, uncommitMessage: tip.Subject, data: snapshot}
+	c.update(layout.Context{})
+	if c.view != git.Staged || c.state.Selected != "project.txt" || c.message.Text() != tip.Subject {
+		t.Fatal("uncommit did not return to staged files with the previous summary")
+	}
+}

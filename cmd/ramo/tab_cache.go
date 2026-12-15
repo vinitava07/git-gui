@@ -18,12 +18,12 @@ type tabResult struct {
 	data       tabData
 }
 type tabCache struct {
-	entries [git.Stashes + 1]*tabData
+	entries [git.Committed + 1]*tabData
 	results chan tabResult
 }
 
 func (t *tabCache) clear() {
-	t.entries = [git.Stashes + 1]*tabData{}
+	t.entries = [git.Committed + 1]*tabData{}
 }
 
 func readTab(ctx context.Context, status git.Snapshot, view git.View, path, id, file string) tabData {
@@ -32,8 +32,8 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path, id, 
 		return data
 	}
 	switch view {
-	case git.History, git.Stashes:
-		if view != git.History || !status.Initial {
+	case git.History, git.Stashes, git.Committed:
+		if view == git.Stashes || !status.Initial {
 			data.revisions = readRevisions(ctx, status.Root, view, id, file)
 		}
 	case git.Changes, git.Staged:
@@ -67,7 +67,7 @@ func (c *client) applyTab(data tabData) {
 	if c.state.Error != "" {
 		text = c.state.Error
 	}
-	if c.view == git.History {
+	if commitTab(c.view) {
 		text = data.revisions.diff
 	}
 	c.setLines(text)

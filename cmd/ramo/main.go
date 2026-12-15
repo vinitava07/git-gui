@@ -15,15 +15,18 @@ import (
 )
 
 type result struct {
-	data       git.Snapshot
-	status     git.Snapshot
-	remote     git.RemoteInfo
-	revisions  revisionData
-	branches   []git.Branch
-	branchErr  error
-	action     int
-	branchEdit branchEdit
-	err        error
+	data            git.Snapshot
+	uncommitMessage string
+	view            git.View
+	uncommitted     bool
+	status          git.Snapshot
+	remote          git.RemoteInfo
+	revisions       revisionData
+	branches        []git.Branch
+	branchErr       error
+	action          int
+	branchEdit      branchEdit
+	err             error
 }
 type selection struct {
 	path     string
@@ -43,7 +46,7 @@ type client struct {
 	theme           *material.Theme
 	dir             string
 	view            git.View
-	buttons         [15]widget.Clickable
+	buttons         [16]widget.Clickable
 	remote          git.RemoteInfo
 	publish         publishMenu
 	revisions       revisionView
@@ -74,6 +77,8 @@ const (
 	fetchRemote   = 11
 	pushRemote    = 13
 	stashes       = 14
+	committed     = 15
+	uncommit      = -9
 	publishRemote = -5
 	stashApply    = -6
 	stashPop      = -7
@@ -120,10 +125,16 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 	go func() {
 		defer cancel()
 		var err error
+		var uncommitMessage string
 
 		switch {
 		case edit.kind != "":
 			err = edit.run(ctx, s.Root)
+		case action == uncommit:
+			uncommitMessage, err = git.Uncommit(ctx, s.Root, revisions.selected.ID)
+			if err == nil {
+				v = git.Staged
+			}
 		case action == stashFile:
 			err = git.StashFile(ctx, s.Root, target.Path)
 		case action == discardFile:
@@ -158,7 +169,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		}
 		status := git.ReadStatus(ctx, dir)
 		tab := readTab(ctx, status, v, path, revisions.selected.ID, revisions.file)
-		r := result{status: status, data: tab.snapshot, revisions: tab.revisions, action: action, err: err, branchEdit: edit}
+		r := result{view: v, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, status: status, data: tab.snapshot, revisions: tab.revisions, action: action, err: err, branchEdit: edit}
 		if status.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
@@ -176,6 +187,15 @@ func (c *client) update(g layout.Context) {
 	select {
 	case r := <-c.results:
 		c.busy = false
+		if r.uncommitted {
+			c.view = r.view
+			c.lists[0].Position = layout.Position{}
+			c.marks = marks{}
+			if strings.TrimSpace(c.message.Text()) == "" {
+				c.message.SetText(r.uncommitMessage)
+			}
+			c.notice = "Commit undone. Review the staged files."
+		}
 		c.browser.populate(r.branches, r.branchErr)
 		c.remote = r.remote
 
@@ -231,7 +251,7 @@ func (c *client) update(g layout.Context) {
 		c.applyTab(tab)
 		if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
 			c.notice = "Git operation failed."
-			if c.view == git.Stashes || c.view == git.History {
+			if revisionTab(c.view) {
 				c.revisions.data.err = r.err.Error()
 			} else {
 				c.setLines(r.err.Error())
@@ -290,6 +310,8 @@ func (c *client) update(g layout.Context) {
 					c.publish.show(c.remote.Remotes)
 				}
 			}
+		case committed:
+			c.switchTab(git.Committed)
 		case stashes:
 			if c.view != git.Stashes {
 				c.switchTab(git.Stashes)

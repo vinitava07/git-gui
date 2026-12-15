@@ -10,6 +10,9 @@ type Revision struct{ ID, Ref, Subject string }
 
 func Revisions(ctx context.Context, root string, view View) ([]Revision, error) {
 	args := []string{"log", "-60", "--format=%H%x00%h%x00%s"}
+	if view == Committed {
+		args = append(args, "HEAD", "--not", "--remotes")
+	}
 	if view == Stashes {
 		args = []string{"stash", "list", "--format=%H%x00%gd%x00%s"}
 	}

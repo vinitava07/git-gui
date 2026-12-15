@@ -10,6 +10,9 @@ import (
 	"ramo/internal/git"
 )
 
+func commitTab(view git.View) bool   { return view == git.History || view == git.Committed }
+func revisionTab(view git.View) bool { return commitTab(view) || view == git.Stashes }
+
 type revisionData struct {
 	loading         bool
 	entries         []git.Revision
@@ -75,6 +78,8 @@ type revisionView struct {
 	list, fileList           widget.List
 	apply, pop, drop, cancel widget.Clickable
 	confirmDrop              bool
+	uncommit                 widget.Clickable
+	confirmUncommit          bool
 }
 
 func (v *revisionView) populate(data revisionData) {
@@ -84,6 +89,7 @@ func (v *revisionView) populate(data revisionData) {
 	v.list.Axis = layout.Vertical
 	v.fileList.Axis = layout.Vertical
 	v.confirmDrop = false
+	v.confirmUncommit = false
 }
 
 func stashVerb(action int) string {
@@ -98,7 +104,7 @@ func stashVerb(action int) string {
 }
 
 func (c *client) updateRevisions(g ctx) bool {
-	if c.view != git.History && c.view != git.Stashes {
+	if !revisionTab(c.view) {
 		return false
 	}
 	v := &c.revisions
@@ -108,9 +114,10 @@ func (c *client) updateRevisions(g ctx) bool {
 			if selected == v.data.selected {
 				return true
 			}
+			v.confirmUncommit = false
 			v.data.selected = selected
 			v.data.err = ""
-			if c.view == git.History {
+			if commitTab(c.view) {
 				v.data.file = ""
 				v.data.files = nil
 				v.files = nil
@@ -122,6 +129,9 @@ func (c *client) updateRevisions(g ctx) bool {
 			}
 			return true
 		}
+	}
+	if c.updateUncommit(g) {
+		return true
 	}
 	for i := range v.files {
 		if v.files[i].Clicked(g) {
@@ -155,6 +165,9 @@ func (c *client) updateRevisions(g ctx) bool {
 func (c *client) revisionPanel(g ctx) dim {
 	v := &c.revisions
 	title := "Commits"
+	if c.view == git.Committed {
+		title = "Local commits"
+	}
 	if c.view == git.Stashes {
 		title = "Stashes"
 	}
@@ -165,6 +178,9 @@ func (c *client) revisionPanel(g ctx) dim {
 				layout.Flexed(1, func(g ctx) dim {
 					if len(v.entries) == 0 {
 						message := "No entries."
+						if c.view == git.Committed {
+							message = "No local commits outside remote-tracking branches."
+						}
 						if v.data.loading {
 							message = "Loading…"
 						}
@@ -204,7 +220,7 @@ func (c *client) revisionDetails(g ctx) dim {
 		}),
 		layout.Rigid(func(g ctx) dim {
 			subject := padding(4, 6, c.title(strings.TrimSpace(v.data.selected.Subject), 15, c.colors.ink))
-			if c.view != git.History || v.data.file == "" {
+			if !commitTab(c.view) || v.data.file == "" {
 				return subject(g)
 			}
 			mode := "Side by side"
@@ -213,6 +229,7 @@ func (c *client) revisionDetails(g ctx) dim {
 			}
 			return horizontal.Layout(g, layout.Flexed(1, subject), c.button(changeLayout, mode))
 		}),
+		layout.Rigid(c.uncommitControls),
 		layout.Flexed(1, func(g ctx) dim {
 			if v.data.selected.ID == "" {
 				return dim{}
@@ -247,4 +264,44 @@ func (c *client) stashControls(g ctx) dim {
 		layout.Rigid(c.branchButton(&v.apply, "Apply", true)),
 		layout.Rigid(c.branchButton(&v.pop, "Pop", true)),
 		layout.Rigid(c.branchButton(&v.drop, "Drop…", true)))
+}
+
+func (c *client) canUncommit() bool {
+	data := c.revisions.data
+	return c.view == git.Committed && c.remote.Branch != "" && len(data.entries) > 0 && data.entries[0].ID == data.selected.ID
+}
+
+func (c *client) updateUncommit(g ctx) bool {
+	if c.view != git.Committed {
+		return false
+	}
+	v := &c.revisions
+	switch {
+	case v.cancel.Clicked(g):
+		v.confirmUncommit = false
+		return true
+	case v.uncommit.Clicked(g) && c.canUncommit():
+		if v.confirmUncommit {
+			c.load(v.data.file, uncommit)
+		} else {
+			v.confirmUncommit = true
+		}
+		return true
+	}
+	return false
+}
+
+func (c *client) uncommitControls(g ctx) dim {
+	v := &c.revisions
+	if c.view != git.Committed || v.data.selected.ID == "" {
+		return dim{}
+	}
+	if !v.confirmUncommit {
+		return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.uncommit, "Uncommit latest…", c.canUncommit())))
+	}
+	return vertical.Layout(g,
+		layout.Rigid(padding(4, 5, c.label("Undo the latest commit and return its files to Staged?", 13, c.colors.ink))),
+		layout.Rigid(func(g ctx) dim {
+			return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.uncommit, "Uncommit", c.canUncommit())), layout.Rigid(c.branchButton(&v.cancel, "Cancel", true)))
+		}))
 }

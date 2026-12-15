@@ -141,7 +141,7 @@ func (c *client) file(g ctx, j int) dim {
 	return row
 }
 func (c *client) diff(g ctx) dim {
-	if c.split && (c.state.Selected != "" || c.view == git.History && c.revisions.data.file != "") {
+	if c.split && (c.state.Selected != "" || commitTab(c.view) && c.revisions.data.file != "") {
 		return c.sideBySide(g)
 	}
 	return material.List(c.theme, &c.lists[1]).Layout(g, len(c.lines), func(g ctx, j int) dim {
@@ -196,7 +196,7 @@ func (c *client) draw(g ctx) {
 		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
 			layout.Flexed(1, func(g ctx) dim {
 
-				if c.view == git.History || c.view == git.Stashes {
+				if revisionTab(c.view) {
 					return c.revisionPanel(g)
 				}
 				return horizontal.Layout(g, layout.Flexed(.32, c.sidebar), layout.Flexed(.68, c.box(func(g ctx) dim {

@@ -16,6 +16,7 @@ const (
 	Staged
 	History
 	Stashes
+	Committed
 )
 
 const limit = 512 * 1024
