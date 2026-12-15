@@ -85,6 +85,11 @@ func (c *client) title(s string, size unit.Sp, fg uint32) layout.Widget {
 		return l.Layout(g)
 	}
 }
+
+func busyToolbarAction(i int) bool {
+	return i == 0 || i == 1 || i == commit || i == toggle || isRemoteAction(i)
+}
+
 func (c *client) button(i int, s string) layout.FlexChild {
 	return layout.Rigid(func(g ctx) dim {
 		icon := buttonIcons[i]
@@ -115,7 +120,7 @@ func (c *client) button(i int, s string) layout.FlexChild {
 			}
 		}
 		remote := isRemoteAction(i)
-		disabled := c.busy ||
+		disabled := (c.busy && busyToolbarAction(i)) ||
 			(remote && (c.state.Root == "" || g.Now.Before(c.remoteReadyAt))) ||
 			(i == pushRemote && (c.remote.Branch == "" || len(c.remote.Remotes) == 0)) ||
 			((i == stashes || i == branches) && c.state.Root == "") ||

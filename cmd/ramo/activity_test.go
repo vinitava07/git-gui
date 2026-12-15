@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"image"
 	"testing"
 	"time"
@@ -10,6 +11,41 @@ import (
 	"gioui.org/widget/material"
 	"ramo/internal/git"
 )
+
+func TestCanBrowseWhileSubmodulesUpdate(t *testing.T) {
+	operation, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	snapshot := git.Snapshot{Root: "repo"}
+	c := client{
+		view: git.SubmoduleView, state: snapshot, status: snapshot, busy: true,
+		operationCancel: cancel, results: make(chan result, 1),
+	}
+	g := layout.Context{Now: time.Unix(100, 0)}
+	c.tabCache.entries[git.Staged] = &tabData{snapshot: snapshot.ForView(git.Staged, "")}
+	started := c.generation
+	c.buttons[3].Click()
+	c.buttons[fetchRemote].Click()
+	c.update(g)
+	if c.view != git.Staged || !c.busy || operation.Err() != nil {
+		t.Fatal("switching tabs should keep the submodule operation running")
+	}
+
+	updated := snapshot
+	updated.ChangedCount = 1
+	updated.Files = []git.File{{Path: "dependency", Code: " M"}}
+	c.results <- result{
+		generation: started, view: git.SubmoduleView,
+		status: updated, data: updated.ForView(git.SubmoduleView, ""),
+		moduleEdit: moduleEdit{action: git.UpdateAllSubmodules},
+	}
+	c.update(g)
+	if c.busy || c.view != git.Staged || c.state.ChangedCount != 1 || c.state.Preview != emptyTabMessage(git.Staged) {
+		t.Fatal("operation completion should refresh the active tab without replacing it")
+	}
+	if c.notice != "All submodules updated to their recorded commits." {
+		t.Fatalf("operation status should remain visible after navigation: %q", c.notice)
+	}
+}
 
 func TestActivityBarKeepsItsHeightWhenDismissed(t *testing.T) {
 	c := client{theme: material.NewTheme(), colors: darkPalette}

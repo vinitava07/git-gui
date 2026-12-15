@@ -198,20 +198,13 @@ func (c *client) draw(g ctx) {
 		c.colors = lightPalette
 	}
 	paint.Fill(g.Ops, rgb(c.colors.canvas))
-	statusContext := g
-	if c.busy {
-		g = g.Disabled()
-	}
 	c.theme.Bg = rgb(c.colors.panel)
 	c.theme.ContrastFg = rgb(c.colors.panel)
 	c.theme.Fg = rgb(c.colors.ink)
 	c.theme.ContrastBg = rgb(c.colors.ink)
 	padding(0, 8, func(g ctx) dim {
 		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
-			layout.Rigid(func(g ctx) dim {
-				statusContext.Constraints = g.Constraints
-				return c.activityBar(statusContext)
-			}),
+			layout.Rigid(c.activityBar),
 			layout.Flexed(1, func(g ctx) dim {
 				if c.view == git.SubmoduleView {
 					return c.submodulePanel(g)
@@ -224,13 +217,10 @@ func (c *client) draw(g ctx) {
 				}))
 			}))
 	})(g)
-	if c.busy {
-		return
-	}
-	if c.publish.open {
+	if !c.busy && c.publish.open {
 		c.drawPublish(g)
 	}
-	if c.library.open {
+	if !c.busy && c.library.open {
 		c.drawRepositories(g)
 	}
 	if c.browser.open {

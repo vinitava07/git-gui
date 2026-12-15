@@ -3,6 +3,7 @@ package main
 import (
 	"gioui.org/f32"
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -149,5 +150,56 @@ func TestBranchSwitchOffersMoveAndStash(t *testing.T) {
 	c.update(g)
 	if c.browser.switchPrompt.edit.kind != "" || c.busy {
 		t.Fatal("cancel should dismiss the prompt without starting Git")
+	}
+}
+
+func TestBranchPickerPinsDefaultAndSupportsKeyboardSearch(t *testing.T) {
+	root := t.TempDir()
+	c := client{theme: material.NewTheme(), dir: root, results: make(chan result, 1)}
+	c.state.Root = root
+	c.browser.populate([]git.Branch{
+		{Name: "other", Current: true},
+		{Name: "feature/alpha"},
+		{Name: "feature/beta"},
+		{Name: "origin/trunk", Remote: true, Default: true},
+	}, nil)
+	c.browser.show()
+	var ops op.Ops
+	var router input.Router
+	frame := func() {
+		ops.Reset()
+		g := layout.Context{Now: time.Now(), Source: router.Source(), Ops: &ops, Constraints: layout.Exact(image.Pt(900, 560))}
+		c.update(g)
+		c.draw(g)
+		router.Frame(&ops)
+	}
+	frame()
+	frame()
+	b := &c.browser
+	if b.pinned != 1 || b.refs[b.matches[0]].Name != "origin/trunk" || b.list.Position.Count != 3 {
+		t.Fatal("the remote default should be pinned above the scrollable local branches")
+	}
+	if !router.Source().Focused(&b.search) {
+		t.Fatal("branch search should have focus when the menu opens")
+	}
+	router.Queue(key.EditEvent{Text: "FEATURE"})
+	frame()
+	if len(b.matches) != 2 || b.pinned != 0 || b.highlight != 0 {
+		t.Fatalf("unexpected results for case-insensitive search: %+v", b.matches)
+	}
+	router.Queue(key.Event{Name: key.NameDownArrow, State: key.Press})
+	frame()
+	if b.highlight != 1 || b.refs[b.matches[b.highlight]].Name != "feature/beta" {
+		t.Fatal("arrow key did not select the next filtered branch")
+	}
+	router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
+	frame()
+	select {
+	case r := <-c.results:
+		if r.branchEdit.target != "feature/beta" {
+			t.Fatalf("Enter requested the wrong branch: %+v", r.branchEdit)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Enter did not start a branch switch")
 	}
 }

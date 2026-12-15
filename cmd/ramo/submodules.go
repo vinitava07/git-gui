@@ -158,7 +158,7 @@ func (c *client) updateSubmodules(g ctx) bool {
 func (c *client) submodulePanel(g ctx) dim {
 	v := &c.modules
 	button := func(b *widget.Clickable, label string, enabled bool) layout.FlexChild {
-		return layout.Rigid(c.branchButton(b, label, enabled))
+		return layout.Rigid(c.branchButton(b, label, enabled && !c.busy))
 	}
 	return c.box(func(g ctx) dim {
 		return vertical.Layout(g,
@@ -170,6 +170,9 @@ func (c *client) submodulePanel(g ctx) dim {
 			}),
 			layout.Rigid(func(g ctx) dim {
 				err := v.err
+				if err == nil {
+					err = c.moduleOperationErr
+				}
 				if err == nil {
 					err = v.data.err
 				}
@@ -249,7 +252,7 @@ func (c *client) submoduleAddForm(g ctx) dim {
 		field(&v.path, "Path inside this repository (optional)"),
 		layout.Rigid(func(g ctx) dim {
 			return horizontal.Layout(g,
-				layout.Rigid(c.branchButton(&v.confirm, "Add and stage", strings.TrimSpace(v.url.Text()) != "")),
-				layout.Rigid(c.branchButton(&v.cancel, "Cancel", true)))
+				layout.Rigid(c.branchButton(&v.confirm, "Add and stage", !c.busy && strings.TrimSpace(v.url.Text()) != "")),
+				layout.Rigid(c.branchButton(&v.cancel, "Cancel", !c.busy)))
 		}))
 }

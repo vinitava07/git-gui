@@ -26,7 +26,14 @@ type branchBrowser struct {
 	list         widget.List
 	panel        widget.Clickable
 	refs         []git.Branch
+	matches      []int
+	pinned       int
 	local        int
+	highlight    int
+	search       widget.Editor
+	query        string
+	searchFocus  bool
+	clearSearch  widget.Clickable
 	form         branchForm
 	switchPrompt branchSwitchPrompt
 	create       widget.Clickable
@@ -55,13 +62,47 @@ func (b *branchBrowser) populate(refs []git.Branch, err error) {
 	b.actions.open = false
 	b.rows = make([]branchRow, len(refs))
 	b.list.Axis = layout.Vertical
+	b.filterBranches()
+}
+
+func (b *branchBrowser) filterBranches() {
+	b.query = branchQuery(b.search.Text())
+	b.matches = b.matches[:0]
 	b.list.Position = layout.Position{}
 	b.local = 0
-	for _, r := range refs {
-		if !r.Remote {
+	b.pinned = 0
+	b.highlight = -1
+	for i, ref := range b.refs {
+		if ref.Default && strings.Contains(strings.ToLower(ref.Name), b.query) {
+			b.matches = append(b.matches, i)
+			b.pinned = 1
+			break
+		}
+	}
+	for i, ref := range b.refs {
+		if b.pinned == 1 && b.matches[0] == i {
+			continue
+		}
+		if !strings.Contains(strings.ToLower(ref.Name), b.query) {
+			continue
+		}
+		b.matches = append(b.matches, i)
+		if !ref.Remote {
 			b.local++
 		}
 	}
+	if b.query != "" && len(b.matches) > 0 {
+		b.highlight = 0
+	}
+}
+
+func (b *branchBrowser) show() {
+	b.open = true
+	b.search.SingleLine = true
+	b.search.Submit = true
+	b.searchFocus = true
+	b.search.SetText("")
+	b.filterBranches()
 }
 
 func (b *branchBrowser) close() {
@@ -69,9 +110,10 @@ func (b *branchBrowser) close() {
 	b.actions.open = false
 	b.form.reset()
 	b.switchPrompt = branchSwitchPrompt{}
+	b.searchFocus = false
 }
 
-func (c *client) updateMenu(g ctx) bool {
+func (c *client) updateMenu(g ctx, actionsBlocked bool) bool {
 	b := &c.browser
 	if !b.open {
 		return false
@@ -83,19 +125,38 @@ func (c *client) updateMenu(g ctx) bool {
 	if _, ok := g.Event(key.Filter{Name: key.NameEscape}); ok {
 		if b.actions.open {
 			b.actions.open = false
+			b.searchFocus = true
 		} else if b.form.kind != "" {
 			b.form.reset()
+			b.searchFocus = true
+		} else if b.switchPrompt.edit.kind == "" && b.search.Text() != "" {
+			b.search.SetText("")
+			b.filterBranches()
+			b.searchFocus = true
 		} else {
 			b.close()
 		}
 		return true
 	}
 	if b.form.kind != "" {
-		c.updateBranchForm(g)
+		if !actionsBlocked {
+			c.updateBranchForm(g)
+		}
 		return true
 	}
 	if b.switchPrompt.edit.kind != "" {
-		c.updateBranchSwitchPrompt(g)
+		if !actionsBlocked {
+			c.updateBranchSwitchPrompt(g)
+		}
+		return true
+	}
+	if b.actions.open {
+		if !actionsBlocked {
+			c.updateBranchActions(g)
+		}
+		return true
+	}
+	if c.updateBranchSearch(g, actionsBlocked) || actionsBlocked {
 		return true
 	}
 	if b.create.Clicked(g) && !c.state.Initial {
@@ -163,45 +224,81 @@ func (c *client) branchList(g ctx) dim {
 	if len(b.refs) == 0 {
 		return padding(8, 8, c.label("No branches yet", 13, c.colors.muted))(g)
 	}
-	return material.List(c.theme, &b.list).Layout(g, len(b.refs), func(g ctx, i int) dim {
-		ref := b.refs[i]
-		return vertical.Layout(g, layout.Rigid(func(g ctx) dim {
-			if i != 0 && i != b.local {
+	if len(b.matches) == 0 {
+		return padding(8, 8, c.label("No matching branches", 13, c.colors.muted))(g)
+	}
+	return vertical.Layout(g,
+		layout.Rigid(func(g ctx) dim {
+			if b.pinned == 0 {
 				return dim{}
 			}
-			title, n := "Local", b.local
-			if ref.Remote {
-				title, n = "Remote tracking", len(b.refs)-b.local
-			}
-			return padding(9, 7, c.title(fmt.Sprintf("%s   %d", title, n), 12, c.colors.muted))(g)
-		}), layout.Rigid(func(g ctx) dim {
-			bg, fg, icon := uint32(c.colors.raised), uint32(c.colors.ink), branchIcon
-			if ref.Current {
-				bg, fg, icon = c.colors.selected, c.colors.ink, buttonIcons[commit]
-			}
-			g.Constraints.Min.X = g.Constraints.Max.X
-			row := b.rows[i].selectBranch.Layout(g, surface(bg, 0, 6, padding(9, 9, func(g ctx) dim {
-				return horizontal.Layout(g, layout.Rigid(glyph(icon, 16, fg)), layout.Flexed(1, padding(9, 0, func(g ctx) dim {
-					if ref.Default {
-						return c.title(ref.Name, 14, fg)(g)
-					}
-					name := material.Label(c.theme, 14, ref.Name)
-					name.Color = rgb(fg)
-					return name.Layout(g)
-				})), layout.Rigid(func(g ctx) dim {
-					if !ref.Default {
+			return layout.Inset{Top: 4, Bottom: 4}.Layout(g, func(g ctx) dim {
+				return c.branchEntry(g, 0)
+			})
+		}),
+		layout.Rigid(func(g ctx) dim {
+			count := len(b.matches) - b.pinned
+			return material.List(c.theme, &b.list).Layout(g, count, func(g ctx, i int) dim {
+				visible := i + b.pinned
+				return vertical.Layout(g, layout.Rigid(func(g ctx) dim {
+					if i != 0 && i != b.local {
 						return dim{}
 					}
-					return layout.Inset{Right: 8}.Layout(g, surface(c.colors.addBG, 0, 4, padding(6, 3, c.title("Default", 12, c.colors.added))))
-				}), layout.Rigid(c.label(ref.Hash, 12, c.colors.muted)))
-			})))
-			if g.Enabled() {
-				defer clip.Rect{Max: row.Size}.Push(g.Ops).Pop()
-				pass := pointer.PassOp{}.Push(g.Ops)
-				event.Op(g.Ops, &b.rows[i])
-				pass.Pop()
-			}
-			return row
+					ref := b.refs[b.matches[visible]]
+					title, n := "Local", b.local
+					if ref.Remote {
+						title, n = "Remote tracking", count-b.local
+					}
+					return padding(9, 7, c.title(fmt.Sprintf("%s   %d", title, n), 12, c.colors.muted))(g)
+				}), layout.Rigid(func(g ctx) dim { return c.branchEntry(g, visible) }))
+			})
 		}))
-	})
+}
+
+func (c *client) branchEntry(g ctx, visible int) dim {
+	b := &c.browser
+	i := b.matches[visible]
+	ref := b.refs[i]
+	bg, fg, icon := c.colors.raised, c.colors.ink, branchIcon
+	if ref.Current {
+		bg, icon = c.colors.selected, buttonIcons[commit]
+	}
+	var edge uint32
+	switch {
+	case b.highlight == visible && g.Focused(&b.search):
+		bg, edge = c.colors.selected, c.colors.muted
+	case b.rows[i].selectBranch.Hovered():
+		bg = c.colors.selected
+	case ref.Default && !ref.Current:
+		bg = c.colors.panel
+	}
+	g.Constraints.Min.X = g.Constraints.Max.X
+	rowContext := g
+	if c.busy {
+		rowContext = g.Disabled()
+	}
+	row := b.rows[i].selectBranch.Layout(rowContext, surface(bg, edge, 6, padding(9, 9, func(g ctx) dim {
+		return horizontal.Layout(g,
+			layout.Rigid(glyph(icon, 16, fg)),
+			layout.Flexed(1, padding(9, 0, func(g ctx) dim {
+				if ref.Default {
+					return c.title(ref.Name, 14, fg)(g)
+				}
+				return c.label(ref.Name, 14, fg)(g)
+			})),
+			layout.Rigid(func(g ctx) dim {
+				if !ref.Default {
+					return dim{}
+				}
+				return layout.Inset{Right: 8}.Layout(g, surface(c.colors.addBG, 0, 4, padding(6, 3, c.title("Default", 12, c.colors.added))))
+			}),
+			layout.Rigid(c.label(ref.Hash, 12, c.colors.muted)))
+	})))
+	if rowContext.Enabled() {
+		defer clip.Rect{Max: row.Size}.Push(g.Ops).Pop()
+		pass := pointer.PassOp{}.Push(g.Ops)
+		event.Op(g.Ops, &b.rows[i])
+		pass.Pop()
+	}
+	return row
 }

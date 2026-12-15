@@ -43,16 +43,16 @@ func (c *client) stashControls(g ctx) dim {
 				layout.Rigid(c.label("Permanently drop "+v.data.selected.Ref+"?", 14, c.colors.ink)),
 				layout.Rigid(func(g ctx) dim {
 					return horizontal.Layout(g,
-						layout.Rigid(c.branchButton(&v.confirmDropButton, "Drop stash", true)),
-						layout.Rigid(c.branchButton(&v.cancel, "Cancel", true)))
+						layout.Rigid(c.branchButton(&v.confirmDropButton, "Drop stash", !c.busy)),
+						layout.Rigid(c.branchButton(&v.cancel, "Cancel", !c.busy)))
 				}))
 		}
 		return vertical.Layout(g,
 			layout.Rigid(func(g ctx) dim {
 				return horizontal.Layout(g,
-					layout.Rigid(c.branchButton(&v.apply, "Apply", true)),
-					layout.Rigid(c.branchButton(&v.pop, "Pop", true)),
-					layout.Rigid(c.branchButton(&v.drop, "Drop…", true)))
+					layout.Rigid(c.branchButton(&v.apply, "Apply", !c.busy)),
+					layout.Rigid(c.branchButton(&v.pop, "Pop", !c.busy)),
+					layout.Rigid(c.branchButton(&v.drop, "Drop…", !c.busy)))
 			}),
 			layout.Rigid(func(g ctx) dim {
 				checkbox := material.CheckBox(c.theme, &v.restoreIndex, "Restore staged changes")
