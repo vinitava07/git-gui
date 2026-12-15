@@ -48,6 +48,9 @@ func (m *repositoryMenu) report(path string, err error) {
 // path opens the folder picker, either to add a repository or to locate it.
 func (c *client) openRepository(path, previous string) {
 	c.busy = true
+	c.activity = "Opening repository…"
+	c.notice = ""
+	c.remoteOutcome = outcomeNeutral
 	c.library.err = ""
 	owner := c.owner
 	go func() {
@@ -67,6 +70,9 @@ func (c *client) openRepository(path, previous string) {
 
 func (c *client) cloneRepository(remote string) {
 	c.busy = true
+	c.activity = "Cloning repository…"
+	c.notice = ""
+	c.remoteOutcome = outcomeNeutral
 	c.library.err = ""
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	c.stopPreview()

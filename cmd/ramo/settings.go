@@ -60,6 +60,7 @@ func (c *client) saveSettings() {
 	prefs := preferences{Light: c.light, SideBySide: c.split, Repository: c.lastRepo, Repositories: c.repositories}
 	if err := writeSettings(settingsPath(), prefs); err != nil {
 		c.notice = "Could not save preferences."
+		c.remoteOutcome = outcomeNeutral
 	}
 }
 

@@ -32,9 +32,6 @@ func (m *publishMenu) show(remotes []string) {
 }
 
 func (c *client) pushLabel() string {
-	if c.busyAction == pushRemote || c.busyAction == publishRemote {
-		return "Pushing..."
-	}
 	if c.remote.Branch != "" && c.remote.Upstream == "" {
 		return "Publish…"
 	}

@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -113,10 +114,19 @@ func (c *client) button(i int, s string) layout.FlexChild {
 				icon = minusIcon
 			}
 		}
-		disabled := (i == pushRemote && ((c.remote.Branch == "" || len(c.remote.Remotes) == 0) || c.busyAction == pushRemote || c.busyAction == publishRemote)) || (i == stashes && c.state.Root == "") || ((i == fetchRemote || i == pullRemote) && c.state.Root == "") || (i == branches && c.state.Root == "") || (i == commit && !c.canCommit()) || (i == toggle && len(c.marks.checked) == 0)
+		remote := isRemoteAction(i)
+		disabled := c.busy ||
+			(remote && (c.state.Root == "" || g.Now.Before(c.remoteReadyAt))) ||
+			(i == pushRemote && (c.remote.Branch == "" || len(c.remote.Remotes) == 0)) ||
+			((i == stashes || i == branches) && c.state.Root == "") ||
+			(i == commit && !c.canCommit()) ||
+			(i == toggle && len(c.marks.checked) == 0)
 		if disabled {
 			g = g.Disabled()
 			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border
+			if tab {
+				edge = 0
+			}
 		} else if c.buttons[i].Hovered() {
 			if full && i == commit {
 				bg = c.colors.muted
@@ -146,6 +156,9 @@ func (c *client) button(i int, s string) layout.FlexChild {
 	})
 }
 func (c *client) top(g ctx) dim {
+	if g.Now.Before(c.remoteReadyAt) {
+		g.Execute(op.InvalidateCmd{At: c.remoteReadyAt})
+	}
 	return layout.Inset{Left: 6, Right: 6, Top: 4, Bottom: 12}.Layout(g, func(g ctx) dim {
 		return horizontal.Layout(g,
 			layout.Rigid(padding(8, 0, glyph(fileIcon, 18, c.colors.muted))),
@@ -159,23 +172,10 @@ func (c *client) top(g ctx) dim {
 }
 func (c *client) tabs(g ctx) dim {
 	s := c.state
-	notice := c.notice
-	if c.busy {
-		if c.busyAction == pushRemote || c.busyAction == publishRemote {
-			notice = "Pushing..."
-		} else {
-			notice = "Working..."
-		}
-	}
 	return layout.Inset{Bottom: 7, Right: 8}.Layout(g, func(g ctx) dim {
 		return horizontal.Layout(g, c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)),
 			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(4, "History"), c.button(committed, "Committed"), c.button(stashes, "Stashes"),
-			layout.Flexed(1, func(g ctx) dim {
-				if notice == "Pushing..." || notice == "Push complete." {
-					return layout.E.Layout(g, surface(c.colors.addBG, 0, 4, padding(10, 5, c.title(notice, 12, c.colors.added))))
-				}
-				return padding(12, 0, c.label(notice, 13, c.colors.ink))(g)
-			}),
+			layout.Flexed(1, func(g ctx) dim { return dim{Size: image.Pt(g.Constraints.Max.X, 0)} }),
 			c.button(branches, c.branchTitle()))
 	})
 }

@@ -66,8 +66,11 @@ type client struct {
 	tabCache        tabCache
 	lines           []string
 	notice          string
+	dismissNotice   widget.Clickable
 	busy            bool
-	busyAction      int
+	activity        string
+	remoteReadyAt   time.Time
+	remoteOutcome   operationOutcome
 	cancel          context.CancelFunc
 	results         chan result
 	picked          chan selection
@@ -111,11 +114,10 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		c.browser.close()
 	}
 	c.busy = true
-	c.busyAction = action
+	c.activity = actionActivity(action, c.view, edit.kind)
 	c.notice = ""
-	if action == pushRemote || action == publishRemote {
-		c.notice = "Pushing..."
-	}
+	c.remoteOutcome = outcomeNeutral
+	c.publish.open = false
 	timeout := 30 * time.Second
 	if isRemoteAction(action) {
 		timeout = 5 * time.Minute
@@ -185,6 +187,11 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 	}()
 }
 func (c *client) update(g layout.Context) {
+	wasBusy := c.busy
+	if c.dismissNotice.Clicked(g) && !c.busy {
+		c.notice = ""
+		c.remoteOutcome = outcomeNeutral
+	}
 	defer func() {
 		if len(c.tabCache.results)+len(c.results)+len(c.previews)+len(c.picked) > 0 {
 			c.win.Invalidate()
@@ -193,7 +200,13 @@ func (c *client) update(g layout.Context) {
 	select {
 	case r := <-c.results:
 		c.busy = false
-		c.busyAction = 0
+		if isRemoteAction(r.action) {
+			c.remoteReadyAt = g.Now.Add(time.Second)
+			c.remoteOutcome = outcomeSuccess
+			if r.err != nil {
+				c.remoteOutcome = outcomeFailure
+			}
+		}
 		if r.uncommitted {
 			c.view = r.view
 			c.lists[0].Position = layout.Position{}
@@ -267,6 +280,16 @@ func (c *client) update(g layout.Context) {
 		c.applyTab(tab)
 		if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
 			c.notice = "Git operation failed."
+			switch r.action {
+			case fetchRemote:
+				c.notice = "Fetch failed."
+			case pullRemote:
+				c.notice = "Pull failed."
+			case pushRemote:
+				c.notice = "Push failed."
+			case publishRemote:
+				c.notice = "Publish failed."
+			}
 			if revisionTab(c.view) {
 				c.revisions.data.err = r.err.Error()
 			} else {
@@ -307,11 +330,19 @@ func (c *client) update(g layout.Context) {
 		}
 	default:
 	}
-	if c.busy {
+	if wasBusy || c.busy {
+		// Discard clicks delivered before the disabled frame, including on completion.
+		for i := range c.buttons {
+			for c.buttons[i].Clicked(g) {
+			}
+		}
 		return
 	}
 	for i := range c.buttons {
 		if !c.buttons[i].Clicked(g) {
+			continue
+		}
+		if isRemoteAction(i) && g.Now.Before(c.remoteReadyAt) {
 			continue
 		}
 		switch i {
