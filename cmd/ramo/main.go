@@ -120,6 +120,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 	paths := c.marks.paths(c.state.Files)
 	target := c.fileMenu.file
 	revisions := c.revisions.data
+	restoreStashIndex := c.revisions.restoreIndex.Value
 	remoteName := c.publish.remote
 	s, v, dir, msg := c.state, c.view, c.dir, c.message.Text()
 	go func() {
@@ -150,7 +151,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		case action == publishRemote:
 			err = git.Publish(ctx, s.Root, remoteName)
 		case action == stashApply || action == stashPop || action == stashDrop:
-			err = git.UseStash(ctx, s.Root, stashVerb(action), revisions.selected)
+			err = git.UseStash(ctx, s.Root, stashVerb(action), revisions.selected, restoreStashIndex)
 		case action == toggle:
 			err = git.Toggle(ctx, s, v, paths)
 		case action == commit:
@@ -168,7 +169,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 			}
 		}
 		status := git.ReadStatus(ctx, dir)
-		tab := readTab(ctx, status, v, path, revisions.selected.ID, revisions.file)
+		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
 		r := result{view: v, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, status: status, data: tab.snapshot, revisions: tab.revisions, action: action, err: err, branchEdit: edit}
 		if status.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
@@ -215,7 +216,16 @@ func (c *client) update(g layout.Context) {
 			case pushRemote, publishRemote:
 				c.notice = "Push complete."
 			case stashApply, stashPop, stashDrop:
-				c.notice = "Stash " + stashVerb(r.action) + " complete."
+				c.notice = "Stash updated."
+				if r.action == stashApply {
+					c.notice = "Stash applied. Review Changes."
+				}
+				if r.action == stashPop {
+					c.notice = "Stash popped. Review Changes."
+				}
+				if r.action == stashDrop {
+					c.notice = "Stash dropped."
+				}
 			case fetchRemote:
 				c.notice = "Fetch complete."
 			case pullRemote:

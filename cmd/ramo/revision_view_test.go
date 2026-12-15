@@ -71,3 +71,42 @@ func TestUncommitConfirmationAndStagedTransition(t *testing.T) {
 		t.Fatal("uncommit did not return to staged files with the previous summary")
 	}
 }
+
+func TestStashSelectionUsesExactRef(t *testing.T) {
+	first := git.Revision{ID: "same", Ref: "stash@{0}", Subject: "one"}
+	second := git.Revision{ID: "same", Ref: "stash@{1}", Subject: "one"}
+	if got := selectRevision([]git.Revision{first, second}, second); got != second {
+		t.Fatal(got)
+	}
+	moved := git.Revision{ID: "other", Ref: "stash@{2}", Subject: "two"}
+	prior := moved
+	prior.Ref = "stash@{1}"
+	if got := selectRevision([]git.Revision{first, moved}, prior); got != moved {
+		t.Fatal(got)
+	}
+}
+
+func TestStashDiffLayout(t *testing.T) {
+	c := client{view: git.Stashes, theme: material.NewTheme()}
+	c.lists[1].Axis = layout.Vertical
+	entry := git.Revision{ID: "stash", Ref: "stash@{0}", Subject: "WIP on main"}
+	c.applyTab(tabData{revisions: revisionData{stash: true, entries: []git.Revision{entry}, selected: entry, files: []git.File{{Path: "notes.txt", Code: "M"}}, file: "notes.txt", diff: "diff --git a/notes.txt b/notes.txt\n@@ -1 +1 @@\n-old\n+new"}})
+	var ops op.Ops
+	g := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(900, 560))}
+	c.draw(g)
+	if c.revisions.fileList.Position.Count != 1 || c.lists[1].Position.Count != 3 {
+		t.Fatal("stash file list or diff is clipped")
+	}
+	c.revisions.drop.Click()
+	c.update(g)
+	c.revisions.drop.Click()
+	c.update(g)
+	if !c.revisions.confirmDrop || c.busy {
+		t.Fatal("repeating the initial drop click bypassed confirmation")
+	}
+	ops.Reset()
+	c.draw(g)
+	if c.lists[1].Position.Count != 3 {
+		t.Fatal("confirmation hid the diff")
+	}
+}

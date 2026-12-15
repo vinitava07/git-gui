@@ -86,14 +86,14 @@ func TestPublishSwitchHistoryAndStashes(t *testing.T) {
 	if err != nil || len(stashes) != 1 {
 		t.Fatal(stashes, err)
 	}
-	if err := UseStash(ctx, repo, "apply", stashes[0]); err != nil {
+	if err := UseStash(ctx, repo, "apply", stashes[0], false); err != nil {
 		t.Fatal(err)
 	}
 	if out := must(repo, "diff"); !strings.Contains(out, "+stash me") {
 		t.Fatal(out)
 	}
 	must(repo, "restore", "--", name)
-	if err := UseStash(ctx, repo, "pop", stashes[0]); err != nil {
+	if err := UseStash(ctx, repo, "pop", stashes[0], false); err != nil {
 		t.Fatal(err)
 	}
 	if remaining, _ := Revisions(ctx, repo, Stashes); len(remaining) != 0 {
@@ -108,10 +108,10 @@ func TestPublishSwitchHistoryAndStashes(t *testing.T) {
 	}
 	wrong := stashes[0]
 	wrong.ID = "invalid"
-	if err := UseStash(ctx, repo, "drop", wrong); err == nil {
+	if err := UseStash(ctx, repo, "drop", wrong, false); err == nil {
 		t.Fatal("stale stash selector accepted")
 	}
-	if err := UseStash(ctx, repo, "drop", stashes[0]); err != nil {
+	if err := UseStash(ctx, repo, "drop", stashes[0], false); err != nil {
 		t.Fatal(err)
 	}
 	if remaining, _ := Revisions(ctx, repo, Stashes); len(remaining) != 0 {

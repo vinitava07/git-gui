@@ -26,7 +26,7 @@ func (t *tabCache) clear() {
 	t.entries = [git.Committed + 1]*tabData{}
 }
 
-func readTab(ctx context.Context, status git.Snapshot, view git.View, path, id, file string) tabData {
+func readTab(ctx context.Context, status git.Snapshot, view git.View, path string, previous git.Revision, file string) tabData {
 	data := tabData{snapshot: status.ForView(view, path)}
 	if status.Root == "" {
 		return data
@@ -34,7 +34,7 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path, id, 
 	switch view {
 	case git.History, git.Stashes, git.Committed:
 		if view == git.Stashes || !status.Initial {
-			data.revisions = readRevisions(ctx, status.Root, view, id, file)
+			data.revisions = readRevisions(ctx, status.Root, view, previous, file)
 		}
 	case git.Changes, git.Staged:
 		if data.snapshot.Selected != "" {
@@ -67,7 +67,7 @@ func (c *client) applyTab(data tabData) {
 	if c.state.Error != "" {
 		text = c.state.Error
 	}
-	if commitTab(c.view) {
+	if revisionTab(c.view) {
 		text = data.revisions.diff
 	}
 	c.setLines(text)
@@ -104,7 +104,7 @@ func (c *client) switchTab(view git.View) {
 		c.revisions.data.loading = true
 	}
 	c.requestTab(func(ctx context.Context) tabData {
-		return readTab(ctx, status, view, "", "", "")
+		return readTab(ctx, status, view, "", git.Revision{}, "")
 	})
 }
 

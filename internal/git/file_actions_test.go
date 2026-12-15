@@ -35,7 +35,7 @@ func TestFileActions(t *testing.T) {
 	must("add", "--", name)
 	write(name, "working")
 	write("other.txt", "keep")
-	write("new.txt", "new")
+	write("new [1].txt", "new")
 	write("unrelated.txt", "keep")
 	if err := DiscardFile(ctx, root, File{Code: "MM", Path: name}); err != nil {
 		t.Fatal(err)
@@ -49,10 +49,10 @@ func TestFileActions(t *testing.T) {
 	if got := must("status", "--porcelain", "--", name); got != "" {
 		t.Fatal(got)
 	}
-	if err := StashFile(ctx, root, "new.txt"); err != nil {
+	if err := StashFile(ctx, root, "new [1].txt"); err != nil {
 		t.Fatal(err)
 	}
-	if got := must("status", "--porcelain"); !strings.Contains(got, " M other.txt") || !strings.Contains(got, "?? unrelated.txt") || strings.Contains(got, "new.txt") {
+	if got := must("status", "--porcelain"); !strings.Contains(got, " M other.txt") || !strings.Contains(got, "?? unrelated.txt") || strings.Contains(got, "new [1].txt") {
 		t.Fatal(got)
 	}
 	if err := DiscardFile(ctx, root, File{Code: "??", Path: "unrelated.txt"}); err != nil {

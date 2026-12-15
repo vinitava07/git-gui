@@ -156,6 +156,9 @@ func (c *client) sideBySide(g ctx) dim {
 		c.pairs = pairLines(c.lines)
 	}
 	before, after := "Index", "Working tree"
+	if c.view == git.Stashes {
+		before, after = "Base", "Stashed"
+	}
 	if commitTab(c.view) {
 		before, after = "Parent", "Commit"
 	}

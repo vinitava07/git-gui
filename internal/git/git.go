@@ -36,7 +36,13 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 	return runInput(ctx, dir, "", args...)
 }
 func runInput(ctx context.Context, dir, input string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "--no-pager", "--no-optional-locks", "-c", "color.ui=false", "-c", "core.quotePath=false"}, args...)...)
+	options := []string{"--no-pager", "--no-optional-locks", "-c", "color.ui=false", "-c", "core.quotePath=false"}
+	// Stash passes its own pathspecs to Git when cleaning up untracked files.
+	// StashFile marks the user-selected path as literal on that argument alone.
+	if args[0] != "stash" {
+		options = append(options, "--literal-pathspecs")
+	}
+	cmd := exec.CommandContext(ctx, "git", append(options, args...)...)
 	cmd.Dir = dir
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)

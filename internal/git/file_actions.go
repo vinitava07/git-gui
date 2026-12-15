@@ -29,7 +29,7 @@ func StashFile(ctx context.Context, root, path string) error {
 	if _, err := fileStatus(ctx, root, path); err != nil {
 		return err
 	}
-	_, err := run(ctx, root, "stash", "push", "--include-untracked", "--message", "Ramo: "+path, "--", path)
+	_, err := run(ctx, root, "stash", "push", "--include-untracked", "--message", "Ramo: "+path, "--", ":(literal)"+path)
 	return err
 }
 

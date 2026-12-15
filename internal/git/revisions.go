@@ -35,6 +35,10 @@ func RevisionFiles(ctx context.Context, root, id string) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseRevisionFiles(out)
+}
+
+func parseRevisionFiles(out string) ([]File, error) {
 	records := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	if out == "" {
 		return nil, nil
@@ -54,7 +58,7 @@ func RevisionDiff(ctx context.Context, root, id, path string) (string, error) {
 	return out, err
 }
 
-func UseStash(ctx context.Context, root, action string, stash Revision) error {
+func UseStash(ctx context.Context, root, action string, stash Revision, restoreIndex bool) error {
 	switch action {
 	case "apply", "pop", "drop":
 	default:
@@ -63,11 +67,25 @@ func UseStash(ctx context.Context, root, action string, stash Revision) error {
 	// Resolve the current selector again in case an external Git command changed the list.
 	id, err := run(ctx, root, "rev-parse", "--verify", stash.Ref)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("The stash list changed. Select the stash again.")
 	}
 	if strings.TrimSpace(id) != stash.ID {
 		return fmt.Errorf("The stash list changed. Select the stash again.")
 	}
-	_, err = run(ctx, root, "stash", action, "--", stash.Ref)
+	args := []string{"stash", action}
+	if restoreIndex && action != "drop" {
+		args = append(args, "--index")
+	}
+	target := stash.Ref
+	if action == "apply" {
+		target = stash.ID
+	}
+	_, err = run(ctx, root, append(args, "--", target)...)
+	if err != nil && action == "pop" {
+		return fmt.Errorf("Pop did not complete. Review Changes before retrying.\n%w", err)
+	}
 	return err
 }

@@ -49,7 +49,7 @@ Use **New branch** to create a local branch at HEAD. Right-click a branch and ch
 
 ## Stashes
 
-Open **Stashes** and select an entry. **Apply** restores the changes and keeps the entry. **Pop** restores the changes and removes the entry after a successful apply. **Drop…** asks for confirmation before removing the entry.
+Open **Stashes**, select an entry, then select a tracked or untracked file to preview its diff. **Apply** restores the changes and keeps the entry. **Pop** restores the changes and removes the entry after a successful apply. Check **Restore staged changes** to have Git restore the stash’s index state when applying or popping it. **Drop…** asks for confirmation before removing the entry.
 
 ## Windows (PowerShell)
 

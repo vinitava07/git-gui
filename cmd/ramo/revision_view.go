@@ -14,16 +14,16 @@ func commitTab(view git.View) bool   { return view == git.History || view == git
 func revisionTab(view git.View) bool { return commitTab(view) || view == git.Stashes }
 
 type revisionData struct {
-	loading         bool
+	loading, stash  bool
 	entries         []git.Revision
 	selected        git.Revision
 	files           []git.File
 	file, diff, err string
 }
 
-func readRevisions(ctx context.Context, root string, view git.View, id, file string) revisionData {
+func readRevisions(ctx context.Context, root string, view git.View, previous git.Revision, file string) revisionData {
 	entries, err := git.Revisions(ctx, root, view)
-	data := revisionData{entries: entries}
+	data := revisionData{entries: entries, stash: view == git.Stashes}
 	if err != nil {
 		data.err = err.Error()
 		return data
@@ -31,24 +31,40 @@ func readRevisions(ctx context.Context, root string, view git.View, id, file str
 	if len(entries) == 0 {
 		return data
 	}
-	data.selected = entries[0]
+	data.selected = selectRevision(entries, previous)
+	return readRevisionDetails(ctx, root, data, file, false)
+}
+
+func selectRevision(entries []git.Revision, previous git.Revision) git.Revision {
+	// Two stash entries can point at the same commit. Prefer the exact ref when it
+	// still matches, then the object ID if an external operation moved the refs.
 	for _, entry := range entries {
-		if entry.ID == id {
-			data.selected = entry
-			break
+		if entry == previous {
+			return entry
 		}
 	}
-	if view == git.Stashes {
-		return data
+	for _, entry := range entries {
+		if entry.ID == previous.ID {
+			return entry
+		}
 	}
-	return readRevisionDetails(ctx, root, data, file, false)
+	for _, entry := range entries {
+		if entry.Ref == previous.Ref {
+			return entry
+		}
+	}
+	return entries[0]
 }
 
 func readRevisionDetails(ctx context.Context, root string, data revisionData, file string, filesLoaded bool) revisionData {
 	data.err, data.diff = "", ""
 	var err error
 	if !filesLoaded {
-		data.files, err = git.RevisionFiles(ctx, root, data.selected.ID)
+		if data.stash {
+			data.files, err = git.StashFiles(ctx, root, data.selected.ID)
+		} else {
+			data.files, err = git.RevisionFiles(ctx, root, data.selected.ID)
+		}
 	}
 	if err != nil {
 		data.err = err.Error()
@@ -58,14 +74,19 @@ func readRevisionDetails(ctx context.Context, root string, data revisionData, fi
 		data.diff = "No changed files."
 		return data
 	}
-	data.file = data.files[0].Path
+	selected := data.files[0]
 	for _, item := range data.files {
 		if item.Path == file {
-			data.file = item.Path
+			selected = item
 			break
 		}
 	}
-	data.diff, err = git.RevisionDiff(ctx, root, data.selected.ID, data.file)
+	data.file = selected.Path
+	if data.stash {
+		data.diff, err = git.StashDiff(ctx, root, data.selected.ID, selected)
+	} else {
+		data.diff, err = git.RevisionDiff(ctx, root, data.selected.ID, data.file)
+	}
 	if err != nil {
 		data.err = err.Error()
 	}
@@ -78,6 +99,8 @@ type revisionView struct {
 	list, fileList           widget.List
 	apply, pop, drop, cancel widget.Clickable
 	confirmDrop              bool
+	confirmDropButton        widget.Clickable
+	restoreIndex             widget.Bool
 	uncommit                 widget.Clickable
 	confirmUncommit          bool
 }
@@ -117,16 +140,12 @@ func (c *client) updateRevisions(g ctx) bool {
 			v.confirmUncommit = false
 			v.data.selected = selected
 			v.data.err = ""
-			if commitTab(c.view) {
-				v.data.file = ""
-				v.data.files = nil
-				v.files = nil
-				v.fileList.Position = layout.Position{}
-				c.requestRevision(false)
-			} else {
-				c.tabCache.entries[c.view] = &tabData{snapshot: c.state, revisions: v.data}
-				v.confirmDrop = false
-			}
+			v.confirmDrop = false
+			v.data.file = ""
+			v.data.files = nil
+			v.files = nil
+			v.fileList.Position = layout.Position{}
+			c.requestRevision(false)
 			return true
 		}
 	}
@@ -143,21 +162,8 @@ func (c *client) updateRevisions(g ctx) bool {
 			return true
 		}
 	}
-	if c.view == git.Stashes && v.data.selected.ID != "" {
-		switch {
-		case v.cancel.Clicked(g):
-			v.confirmDrop = false
-		case v.apply.Clicked(g):
-			c.load("", stashApply)
-		case v.pop.Clicked(g):
-			c.load("", stashPop)
-		case v.drop.Clicked(g):
-			if v.confirmDrop {
-				c.load("", stashDrop)
-			} else {
-				v.confirmDrop = true
-			}
-		}
+	if c.view == git.Stashes {
+		c.updateStash(g)
 	}
 	return true
 }
@@ -181,6 +187,9 @@ func (c *client) revisionPanel(g ctx) dim {
 						if c.view == git.Committed {
 							message = "No local commits outside remote-tracking branches."
 						}
+						if c.view == git.Stashes {
+							message = "No stashes saved."
+						}
 						if v.data.loading {
 							message = "Loading…"
 						}
@@ -188,7 +197,7 @@ func (c *client) revisionPanel(g ctx) dim {
 					}
 					return material.List(c.theme, &v.list).Layout(g, len(v.entries), func(g ctx, i int) dim {
 						entry := v.data.entries[i]
-						return c.revisionRow(g, &v.entries[i], entry.Subject, entry.Ref, entry.ID == v.data.selected.ID)
+						return c.revisionRow(g, &v.entries[i], entry.Subject, entry.Ref, entry == v.data.selected)
 					})
 				}))
 		})),
@@ -220,7 +229,7 @@ func (c *client) revisionDetails(g ctx) dim {
 		}),
 		layout.Rigid(func(g ctx) dim {
 			subject := padding(4, 6, c.title(strings.TrimSpace(v.data.selected.Subject), 15, c.colors.ink))
-			if !commitTab(c.view) || v.data.file == "" {
+			if v.data.file == "" {
 				return subject(g)
 			}
 			mode := "Side by side"
@@ -230,12 +239,10 @@ func (c *client) revisionDetails(g ctx) dim {
 			return horizontal.Layout(g, layout.Flexed(1, subject), c.button(changeLayout, mode))
 		}),
 		layout.Rigid(c.uncommitControls),
+		layout.Rigid(c.stashControls),
 		layout.Flexed(1, func(g ctx) dim {
 			if v.data.selected.ID == "" {
 				return dim{}
-			}
-			if c.view == git.Stashes {
-				return c.stashControls(g)
 			}
 			return horizontal.Layout(g,
 				layout.Flexed(.32, func(g ctx) dim {
@@ -249,21 +256,6 @@ func (c *client) revisionDetails(g ctx) dim {
 				}),
 				layout.Flexed(.68, c.diff))
 		}))
-}
-
-func (c *client) stashControls(g ctx) dim {
-	v := &c.revisions
-	if v.confirmDrop {
-		return vertical.Layout(g,
-			layout.Rigid(padding(4, 6, c.title("Permanently drop "+v.data.selected.Ref+"?", 14, c.colors.ink))),
-			layout.Rigid(func(g ctx) dim {
-				return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.drop, "Drop stash", true)), layout.Rigid(c.branchButton(&v.cancel, "Cancel", true)))
-			}))
-	}
-	return horizontal.Layout(g,
-		layout.Rigid(c.branchButton(&v.apply, "Apply", true)),
-		layout.Rigid(c.branchButton(&v.pop, "Pop", true)),
-		layout.Rigid(c.branchButton(&v.drop, "Drop…", true)))
 }
 
 func (c *client) canUncommit() bool {

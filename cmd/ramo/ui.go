@@ -2,6 +2,11 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"image/color"
+	"ramo/internal/git"
+	"strings"
+
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -9,10 +14,6 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
-	"image"
-	"image/color"
-	"ramo/internal/git"
-	"strings"
 )
 
 type ctx = layout.Context
@@ -127,7 +128,7 @@ func (c *client) file(g ctx, j int) dim {
 					return layout.W.Layout(g, func(g ctx) dim {
 						return horizontal.Layout(g, layout.Rigid(glyph(fileIcon, 16, c.colors.muted)),
 							layout.Flexed(1, c.label("  "+f.Path, 14, c.colors.ink)),
-							layout.Rigid(c.title(strings.TrimSpace(f.Code), 12, fg)))
+							layout.Rigid(c.title(fileStatusLabel(f.Code), 12, fg)))
 					})
 				})
 			})
@@ -140,8 +141,16 @@ func (c *client) file(g ctx, j int) dim {
 	}
 	return row
 }
+
+func fileStatusLabel(code string) string {
+	if strings.TrimSpace(code) == "??" {
+		return "N"
+	}
+	return strings.TrimSpace(code)
+}
+
 func (c *client) diff(g ctx) dim {
-	if c.split && (c.state.Selected != "" || commitTab(c.view) && c.revisions.data.file != "") {
+	if c.split && (c.state.Selected != "" || revisionTab(c.view) && c.revisions.data.file != "") {
 		return c.sideBySide(g)
 	}
 	return material.List(c.theme, &c.lists[1]).Layout(g, len(c.lines), func(g ctx, j int) dim {
