@@ -11,6 +11,7 @@ import (
 )
 
 type revisionData struct {
+	loading         bool
 	entries         []git.Revision
 	selected        git.Revision
 	files           []git.File
@@ -37,7 +38,15 @@ func readRevisions(ctx context.Context, root string, view git.View, id, file str
 	if view == git.Stashes {
 		return data
 	}
-	data.files, err = git.RevisionFiles(ctx, root, data.selected.ID)
+	return readRevisionDetails(ctx, root, data, file, false)
+}
+
+func readRevisionDetails(ctx context.Context, root string, data revisionData, file string, filesLoaded bool) revisionData {
+	data.err, data.diff = "", ""
+	var err error
+	if !filesLoaded {
+		data.files, err = git.RevisionFiles(ctx, root, data.selected.ID)
+	}
 	if err != nil {
 		data.err = err.Error()
 		return data
@@ -77,13 +86,6 @@ func (v *revisionView) populate(data revisionData) {
 	v.confirmDrop = false
 }
 
-func (c *client) showRevisions(view git.View) {
-	c.view = view
-	c.marks = marks{}
-	c.revisions = revisionView{}
-	c.load("", reload)
-}
-
 func stashVerb(action int) string {
 	switch action {
 	case stashApply:
@@ -102,17 +104,32 @@ func (c *client) updateRevisions(g ctx) bool {
 	v := &c.revisions
 	for i := range v.entries {
 		if v.entries[i].Clicked(g) {
-			v.data.selected = v.data.entries[i]
-			v.data.file = ""
-			v.fileList.Position = layout.Position{}
-			c.load("", reload)
+			selected := v.data.entries[i]
+			if selected == v.data.selected {
+				return true
+			}
+			v.data.selected = selected
+			v.data.err = ""
+			if c.view == git.History {
+				v.data.file = ""
+				v.data.files = nil
+				v.files = nil
+				v.fileList.Position = layout.Position{}
+				c.requestRevision(false)
+			} else {
+				c.tabCache.entries[c.view] = &tabData{snapshot: c.state, revisions: v.data}
+				v.confirmDrop = false
+			}
 			return true
 		}
 	}
 	for i := range v.files {
 		if v.files[i].Clicked(g) {
-			v.data.file = v.data.files[i].Path
-			c.load("", reload)
+			path := v.data.files[i].Path
+			if v.data.file != path {
+				v.data.file = path
+				c.requestRevision(true)
+			}
 			return true
 		}
 	}
@@ -147,7 +164,11 @@ func (c *client) revisionPanel(g ctx) dim {
 				layout.Rigid(padding(4, 6, c.title(title, 15, c.colors.ink))),
 				layout.Flexed(1, func(g ctx) dim {
 					if len(v.entries) == 0 {
-						return c.label("No entries.", 13, c.colors.muted)(g)
+						message := "No entries."
+						if v.data.loading {
+							message = "Loading…"
+						}
+						return c.label(message, 13, c.colors.muted)(g)
 					}
 					return material.List(c.theme, &v.list).Layout(g, len(v.entries), func(g ctx, i int) dim {
 						entry := v.data.entries[i]

@@ -16,6 +16,7 @@ import (
 
 type result struct {
 	data       git.Snapshot
+	status     git.Snapshot
 	remote     git.RemoteInfo
 	revisions  revisionData
 	branches   []git.Branch
@@ -58,6 +59,8 @@ type client struct {
 	lists           [2]widget.List
 	message         widget.Editor
 	state           git.Snapshot
+	status          git.Snapshot
+	tabCache        tabCache
 	lines           []string
 	notice          string
 	busy            bool
@@ -96,6 +99,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		return
 	}
 	c.stopPreview()
+	c.tabCache.clear()
 	c.fileMenu.open = false
 	if edit.kind == "" {
 		c.browser.close()
@@ -152,26 +156,29 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 				defer cancelReload()
 			}
 		}
-		data := git.Read(ctx, dir, v, path)
-		r := result{data: data, action: action, err: err, branchEdit: edit}
-		if data.Root != "" {
-			r.branches, r.branchErr = git.Branches(ctx, data.Root)
-			r.remote = git.RemoteStatus(ctx, data.Root)
-			if v == git.History && !data.Initial || v == git.Stashes {
-				r.revisions = readRevisions(ctx, data.Root, v, revisions.selected.ID, revisions.file)
-			}
+		status := git.ReadStatus(ctx, dir)
+		tab := readTab(ctx, status, v, path, revisions.selected.ID, revisions.file)
+		r := result{status: status, data: tab.snapshot, revisions: tab.revisions, action: action, err: err, branchEdit: edit}
+		if status.Root != "" {
+			r.branches, r.branchErr = git.Branches(ctx, status.Root)
+			r.remote = git.RemoteStatus(ctx, status.Root)
 		}
 		c.results <- r
 		c.win.Invalidate()
 	}()
 }
 func (c *client) update(g layout.Context) {
+	defer func() {
+		if len(c.tabCache.results)+len(c.results)+len(c.previews)+len(c.picked) > 0 {
+			c.win.Invalidate()
+		}
+	}()
 	select {
 	case r := <-c.results:
 		c.busy = false
 		c.browser.populate(r.branches, r.branchErr)
 		c.remote = r.remote
-		c.revisions.populate(r.revisions)
+
 		if r.branchEdit.kind == "Switch" && r.err == nil {
 			c.notice = "Branch switched."
 		}
@@ -218,32 +225,31 @@ func (c *client) update(g layout.Context) {
 		if r.data.Root != "" && r.data.Root != c.state.Root {
 			c.rememberRepository(r.data.Root)
 		}
-		c.state = r.data
-		c.items = make([]fileRow, len(r.data.Files))
-		c.marks.retain(r.data.Files)
-		c.lists[0].Axis = layout.Vertical
-		c.lists[1].Axis = layout.Vertical
-		c.lists[1].Position = layout.Position{}
-		preview := r.data.Preview
-		if r.data.Error != "" {
-			preview = r.data.Error
-		}
+		c.status = r.status
+		tab := tabData{snapshot: r.data, revisions: r.revisions}
+		c.tabCache.entries[c.view] = &tab
+		c.applyTab(tab)
 		if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
-			preview = r.err.Error()
 			c.notice = "Git operation failed."
+			if c.view == git.Stashes || c.view == git.History {
+				c.revisions.data.err = r.err.Error()
+			} else {
+				c.setLines(r.err.Error())
+			}
 		}
-		if c.view == git.History {
-			preview = r.revisions.diff
+	case t := <-c.tabCache.results:
+		if t.generation == c.generation {
+			c.tabCache.entries[c.view] = &t.data
+			c.applyTab(t.data)
 		}
-		if r.err != nil && (c.view == git.Stashes || c.view == git.History) {
-			c.revisions.data.err = r.err.Error()
-		}
-		c.setLines(preview)
 	case d := <-c.previews:
 		if len(c.previews) > 0 {
 			c.win.Invalidate()
 		}
 		if d.id == c.generation {
+			c.state.Preview = d.text
+			tab := tabData{snapshot: c.state}
+			c.tabCache.entries[c.view] = &tab
 			c.setLines(d.text)
 		}
 	case p := <-c.picked:
@@ -286,7 +292,7 @@ func (c *client) update(g layout.Context) {
 			}
 		case stashes:
 			if c.view != git.Stashes {
-				c.showRevisions(git.Stashes)
+				c.switchTab(git.Stashes)
 			}
 		case fetchRemote, pullRemote:
 			if c.state.Root != "" {
@@ -321,15 +327,10 @@ func (c *client) update(g layout.Context) {
 			c.load(c.state.Selected, reload)
 		case 4:
 			if c.view != git.History {
-				c.showRevisions(git.History)
+				c.switchTab(git.History)
 			}
 		case 2, 3:
-			c.browser.close()
-			if c.view != git.View(i-2) {
-				c.marks = marks{}
-			}
-			c.view = git.View(i - 2)
-			c.load("", reload)
+			c.switchTab(git.View(i - 2))
 		case toggle:
 			if len(c.marks.checked) > 0 {
 				c.load("", toggle)

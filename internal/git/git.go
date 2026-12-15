@@ -75,7 +75,8 @@ type Snapshot struct {
 	Initial                                bool
 }
 
-func Read(ctx context.Context, dir string, v View, selected string) Snapshot {
+// ReadStatus reads both index and working tree changes in one Git invocation.
+func ReadStatus(ctx context.Context, dir string) Snapshot {
 	root, err := Root(ctx, dir)
 	if err != nil {
 		return Snapshot{Branch: "No repository", Error: err.Error()}
@@ -92,7 +93,7 @@ func Read(ctx context.Context, dir string, v View, selected string) Snapshot {
 		if len(record) < 4 {
 			continue
 		}
-		x, y, path := record[0], record[1], record[3:]
+		x, y := record[0], record[1]
 		staged := x != ' ' && x != '?'
 		changed := y != ' '
 		if staged {
@@ -101,18 +102,41 @@ func Read(ctx context.Context, dir string, v View, selected string) Snapshot {
 		if changed {
 			s.ChangedCount++
 		}
-		if v == Changes && changed || v == Staged && staged {
-			s.Files = append(s.Files, File{record[:2], path})
-			if path == selected {
-				s.Selected = path
+		s.Files = append(s.Files, File{record[:2], record[3:]})
+	}
+	return s
+}
+
+// ForView filters a status snapshot without rescanning the repository.
+func (s Snapshot) ForView(v View, selected string) Snapshot {
+	files := s.Files
+	s.Files = nil
+	for _, file := range files {
+		x, y := file.Code[0], file.Code[1]
+		if v == Changes && y != ' ' || v == Staged && x != ' ' && x != '?' {
+			s.Files = append(s.Files, file)
+			if file.Path == selected {
+				s.Selected = selected
 			}
 		}
 	}
+	if s.Selected == "" && len(s.Files) > 0 {
+		s.Selected = s.Files[0].Path
+	}
+	return s
+}
+
+func Read(ctx context.Context, dir string, v View, selected string) Snapshot {
+	s := ReadStatus(ctx, dir).ForView(v, selected)
+	if s.Root == "" {
+		return s
+	}
+	var err error
 	if v == History {
 		if s.Initial {
 			s.Preview = "No commits yet."
 		} else {
-			s.Preview, err = run(ctx, root, "log", "-60", "--oneline", "--decorate")
+			s.Preview, err = run(ctx, s.Root, "log", "-60", "--oneline", "--decorate")
 		}
 	} else if len(s.Files) > 0 {
 		if s.Selected == "" {

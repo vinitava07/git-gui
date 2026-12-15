@@ -1,0 +1,143 @@
+package main
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"gioui.org/layout"
+	"ramo/internal/git"
+)
+
+type tabData struct {
+	snapshot  git.Snapshot
+	revisions revisionData
+}
+type tabResult struct {
+	generation int
+	data       tabData
+}
+type tabCache struct {
+	entries [git.Stashes + 1]*tabData
+	results chan tabResult
+}
+
+func (t *tabCache) clear() {
+	t.entries = [git.Stashes + 1]*tabData{}
+}
+
+func readTab(ctx context.Context, status git.Snapshot, view git.View, path, id, file string) tabData {
+	data := tabData{snapshot: status.ForView(view, path)}
+	if status.Root == "" {
+		return data
+	}
+	switch view {
+	case git.History, git.Stashes:
+		if view != git.History || !status.Initial {
+			data.revisions = readRevisions(ctx, status.Root, view, id, file)
+		}
+	case git.Changes, git.Staged:
+		if data.snapshot.Selected != "" {
+			data.snapshot.Preview = git.Preview(ctx, data.snapshot, view)
+		} else {
+			data.snapshot.Preview = emptyTabMessage(view)
+		}
+	}
+	return data
+}
+
+func emptyTabMessage(view git.View) string {
+	if view == git.Staged {
+		return "No staged changes. Check files in Changes and click Stage selected."
+	}
+	return "No unstaged changes."
+}
+
+func (c *client) applyTab(data tabData) {
+	if !slices.Equal(c.state.Files, data.snapshot.Files) || len(c.items) != len(data.snapshot.Files) {
+		c.items = make([]fileRow, len(data.snapshot.Files))
+	}
+	c.state = data.snapshot
+	c.marks.retain(c.state.Files)
+	c.lists[0].Axis = layout.Vertical
+	c.lists[1].Axis = layout.Vertical
+	c.lists[1].Position = layout.Position{}
+	c.revisions.populate(data.revisions)
+	text := c.state.Preview
+	if c.state.Error != "" {
+		text = c.state.Error
+	}
+	if c.view == git.History {
+		text = data.revisions.diff
+	}
+	c.setLines(text)
+}
+
+func (c *client) switchTab(view git.View) {
+	if c.view == view {
+		return
+	}
+	c.stopPreview()
+	c.browser.close()
+	c.fileMenu.open = false
+	c.view = view
+	c.items = nil
+	c.marks = marks{}
+	c.lists[0].Position = layout.Position{}
+	c.revisions = revisionView{}
+	if cached := c.tabCache.entries[view]; cached != nil {
+		c.applyTab(*cached)
+		return
+	}
+	status := c.status
+	c.applyTab(tabData{snapshot: status.ForView(view, "")})
+	if status.Root == "" {
+		return
+	}
+	if view == git.Changes || view == git.Staged {
+		if c.state.Selected == "" {
+			c.setLines(emptyTabMessage(view))
+			return
+		}
+		c.setLines("Loading diff…")
+	} else {
+		c.revisions.data.loading = true
+	}
+	c.requestTab(func(ctx context.Context) tabData {
+		return readTab(ctx, status, view, "", "", "")
+	})
+}
+
+func (c *client) requestRevision(filesLoaded bool) {
+	snapshot, data := c.state, c.revisions.data
+	c.setLines("Loading diff…")
+	c.requestTab(func(ctx context.Context) tabData {
+		return tabData{snapshot: snapshot, revisions: readRevisionDetails(ctx, snapshot.Root, data, data.file, filesLoaded)}
+	})
+}
+
+func (c *client) requestTab(read func(context.Context) tabData) {
+	c.stopPreview()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	c.cancel = cancel
+	if c.tabCache.results == nil {
+		c.tabCache.results = make(chan tabResult, 4)
+	}
+	results, generation := c.tabCache.results, c.generation
+	go func() {
+		defer cancel()
+		result := tabResult{generation: generation, data: read(ctx)}
+		select {
+		case results <- result:
+			c.win.Invalidate()
+		case <-ctx.Done():
+			if ctx.Err() == context.DeadlineExceeded {
+				select {
+				case results <- result:
+					c.win.Invalidate()
+				default:
+				}
+			}
+		}
+	}()
+}
