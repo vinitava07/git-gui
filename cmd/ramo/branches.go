@@ -292,6 +292,12 @@ func (c *client) branchEntry(g ctx, visible int) dim {
 				}
 				return layout.Inset{Right: 8}.Layout(g, surface(c.colors.addBG, 0, 4, padding(6, 3, c.title("Default", 12, c.colors.added))))
 			}),
+			layout.Rigid(func(g ctx) dim {
+				if !ref.UpstreamGone {
+					return dim{}
+				}
+				return padding(6, 0, c.label("Upstream missing", 12, c.colors.modified))(g)
+			}),
 			layout.Rigid(c.label(ref.Hash, 12, c.colors.muted)))
 	})))
 	if rowContext.Enabled() {

@@ -22,7 +22,7 @@ func TestAutoRefreshPreservesReviewState(t *testing.T) {
 	row := &c.items[0]
 
 	files.Preview = "new diff with the same Git status"
-	c.applyRefresh(autoRefreshResult{generation: 2, status: status, files: files}, time.Now())
+	c.applyRefresh(autoRefreshResult{generation: 2, status: status, files: files, previewRead: true}, time.Now())
 	if c.state.Preview != files.Preview || c.state.Selected != "a.txt" || c.lists[1].Position.First != 2 || &c.items[0] != row {
 		t.Fatal("refresh should update the diff while preserving the selected file, scroll, and row widgets")
 	}

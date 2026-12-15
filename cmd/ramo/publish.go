@@ -10,8 +10,8 @@ import (
 	"gioui.org/widget/material"
 )
 
-func isRemoteAction(action int) bool {
-	return action == fetchRemote || action == fetchAfterSwitch || action == fetchAfterStashSwitch || action == pullRemote || action == pushRemote || action == publishRemote
+func isRemoteAction(action action) bool {
+	return action == fetchRemote || action == syncAfterSwitch || action == syncAfterStashSwitch || action == pullRemote || action == pushRemote || action == publishRemote
 }
 
 type publishMenu struct {

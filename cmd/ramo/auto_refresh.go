@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"gioui.org/layout"
@@ -10,18 +13,60 @@ import (
 	"ramo/internal/git"
 )
 
-const autoRefreshInterval = 3 * time.Second
+const autoRefreshInterval = 10 * time.Second
+
+type refreshStamp struct{ fileTime, fileSize, indexTime, indexSize int64 }
 
 type autoRefreshResult struct {
-	generation int
-	status     git.Snapshot
-	files      git.Snapshot
+	generation  int
+	status      git.Snapshot
+	files       git.Snapshot
+	stamp       refreshStamp
+	previewRead bool
 }
 
 type autoRefresh struct {
 	next    time.Time
 	cancel  context.CancelFunc
 	results chan autoRefreshResult
+	stamp   refreshStamp
+}
+
+func stampFile(path string) (int64, int64) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, 0
+	}
+	return info.ModTime().UnixNano(), info.Size()
+}
+
+func repositoryIndexPath(root string) string {
+	gitPath := filepath.Join(root, ".git")
+	info, err := os.Stat(gitPath)
+	if err == nil && info.IsDir() {
+		return filepath.Join(gitPath, "index")
+	}
+	data, err := os.ReadFile(gitPath)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(strings.TrimPrefix(string(data), "gitdir:"))
+	if line == string(data) {
+		return ""
+	}
+	if !filepath.IsAbs(line) {
+		line = filepath.Join(root, line)
+	}
+	return filepath.Join(line, "index")
+}
+
+func currentRefreshStamp(root, selected string) refreshStamp {
+	stamp := refreshStamp{}
+	if selected != "" {
+		stamp.fileTime, stamp.fileSize = stampFile(filepath.Join(root, filepath.FromSlash(selected)))
+	}
+	stamp.indexTime, stamp.indexSize = stampFile(repositoryIndexPath(root))
+	return stamp
 }
 
 func fileTab(view git.View) bool {
@@ -46,16 +91,18 @@ func (c *client) scheduleRefresh(g ctx) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	r.cancel = cancel
-	root, view, path, generation, results := c.state.Root, c.view, c.state.Selected, c.generation, r.results
+	root, view, path, generation, results, previousStamp := c.state.Root, c.view, c.state.Selected, c.generation, r.results, r.stamp
 	go func() {
 		defer cancel()
 		res := autoRefreshResult{generation: generation, status: git.ReadStatus(ctx, root)}
+		res.stamp = currentRefreshStamp(root, path)
 		if res.status.Root != "" && fileTab(view) {
 			res.files = res.status.ForView(view, path)
 			if res.files.Selected == "" {
 				res.files.Preview = emptyTabMessage(view)
-			} else {
+			} else if res.stamp != previousStamp {
 				res.files.Preview = git.Preview(ctx, res.files, view)
+				res.previewRead = true
 			}
 		}
 		if ctx.Err() != nil {
@@ -85,6 +132,10 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 		return
 	}
 	before := c.state
+	c.refresh.stamp = r.stamp
+	if !r.previewRead && r.files.Selected == before.Selected {
+		r.files.Preview = before.Preview
+	}
 	sameRows := len(c.items) == len(r.files.Files) &&
 		slices.EqualFunc(before.Files, r.files.Files, func(a, b git.File) bool { return a.Path == b.Path })
 	if !sameRows {

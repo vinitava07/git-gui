@@ -20,7 +20,7 @@ const (
 	outcomeFailure
 )
 
-func actionActivity(action int, view git.View, branchAction string) string {
+func actionActivity(action action, view git.View, branchAction string) string {
 	switch branchAction {
 	case "Create":
 		return "Creating branch…"
@@ -34,8 +34,8 @@ func actionActivity(action int, view git.View, branchAction string) string {
 	switch action {
 	case fetchRemote:
 		return "Fetching from remote…"
-	case fetchAfterSwitch, fetchAfterStashSwitch:
-		return "Branch switched. Fetching from remote…"
+	case syncAfterSwitch, syncAfterStashSwitch:
+		return "Branch switched. Syncing with remote…"
 	case pullRemote:
 		return "Pulling from upstream…"
 	case pushRemote:

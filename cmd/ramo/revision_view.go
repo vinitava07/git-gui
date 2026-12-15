@@ -125,7 +125,7 @@ func (v *revisionView) populate(data revisionData) {
 	v.confirmUncommit = false
 }
 
-func stashVerb(action int) string {
+func stashVerb(action action) string {
 	switch action {
 	case stashApply:
 		return "apply"

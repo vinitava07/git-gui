@@ -86,11 +86,11 @@ func (c *client) title(s string, size unit.Sp, fg uint32) layout.Widget {
 	}
 }
 
-func busyToolbarAction(i int) bool {
+func busyToolbarAction(i action) bool {
 	return i == 0 || i == 1 || i == commit || i == toggle || isRemoteAction(i)
 }
 
-func (c *client) button(i int, s string) layout.FlexChild {
+func (c *client) button(i action, s string) layout.FlexChild {
 	return layout.Rigid(func(g ctx) dim {
 		icon := buttonIcons[i]
 		bg, fg, edge := uint32(c.colors.canvas), uint32(c.colors.ink), uint32(c.colors.border)
@@ -101,7 +101,7 @@ func (c *client) button(i int, s string) layout.FlexChild {
 			bg, fg, edge = c.colors.canvas, c.colors.muted, 0
 			gap = 2
 		}
-		if (i == 0 && c.library.open) || (c.view <= git.History && i == int(c.view)+2) || (c.view == git.CommitGraphView && i == 4) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
+		if (i == 0 && c.library.open) || (c.view <= git.History && i == action(c.view)+2) || (c.view == git.CommitGraphView && i == 4) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
 			bg, fg = c.colors.selected, c.colors.ink
 		}
 		if i == changeLayout && c.split {

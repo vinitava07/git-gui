@@ -24,6 +24,7 @@ type result struct {
 	view            git.View
 	uncommitted     bool
 	branchStashed   bool
+	branchSync      git.BranchSyncResult
 	status          git.Snapshot
 	remote          git.RemoteInfo
 	revisions       revisionData
@@ -31,7 +32,7 @@ type result struct {
 	moduleEdit      moduleEdit
 	branches        []git.Branch
 	branchErr       error
-	action          int
+	action          action
 	branchEdit      branchEdit
 	err             error
 }
@@ -92,41 +93,43 @@ type client struct {
 	picked             chan selection
 }
 
+type action int
+
 const (
-	changeTheme           = 10
-	fetchRemote           = 11
-	pushRemote            = 13
-	stashes               = 14
-	committed             = 15
-	submodules            = 16
-	uncommit              = -9
-	fetchAfterSwitch      = -10
-	fetchAfterStashSwitch = -11
-	publishRemote         = -5
-	stashApply            = -6
-	stashPop              = -7
-	stashDrop             = -8
-	pullRemote            = 12
-	changeLayout          = 7
-	branches              = 8
-	selectAll             = 9
-	reload                = -1
-	stashFile             = -2
-	discardFile           = -3
-	openFile              = -4
-	toggle                = 5
-	commit                = 6
+	changeTheme          action = 10
+	fetchRemote                 = 11
+	pushRemote                  = 13
+	stashes                     = 14
+	committed                   = 15
+	submodules                  = 16
+	uncommit                    = -9
+	syncAfterSwitch             = -10
+	syncAfterStashSwitch        = -11
+	publishRemote               = -5
+	stashApply                  = -6
+	stashPop                    = -7
+	stashDrop                   = -8
+	pullRemote                  = 12
+	changeLayout                = 7
+	branches                    = 8
+	selectAll                   = 9
+	reload                      = -1
+	stashFile                   = -2
+	discardFile                 = -3
+	openFile                    = -4
+	toggle                      = 5
+	commit                      = 6
 )
 
-func (c *client) load(path string, action int) {
+func (c *client) load(path string, action action) {
 	c.runAction(path, action, branchEdit{})
 }
 
-func (c *client) runAction(path string, action int, edit branchEdit) {
+func (c *client) runAction(path string, action action, edit branchEdit) {
 	c.runRepositoryAction(path, action, edit, moduleEdit{})
 }
 
-func (c *client) runRepositoryAction(path string, action int, edit branchEdit, module moduleEdit) {
+func (c *client) runRepositoryAction(path string, action action, edit branchEdit, module moduleEdit) {
 	if c.busy {
 		return
 	}
@@ -159,6 +162,7 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 	revisions := c.revisions.data
 	restoreStashIndex := c.revisions.restoreIndex.Value
 	remoteName := c.publish.remote
+	checkedOutBranch := c.remote.Branch
 	s, v, dir, msg := c.state, c.view, c.dir, c.message.Text()
 	generation := c.generation
 	go func() {
@@ -166,6 +170,7 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 		var err error
 		var uncommitMessage string
 		var branchStashed bool
+		var branchSync git.BranchSyncResult
 
 		switch {
 		case module.action != 0:
@@ -185,8 +190,10 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 			err = git.DiscardFile(ctx, s.Root, target)
 		case action == openFile:
 			err = openWorkingFile(s.Root, path)
-		case action == fetchRemote || action == fetchAfterSwitch || action == fetchAfterStashSwitch:
+		case action == fetchRemote:
 			err = git.Fetch(ctx, s.Root)
+		case action == syncAfterSwitch || action == syncAfterStashSwitch:
+			branchSync, err = git.SyncBranch(ctx, s.Root, checkedOutBranch)
 		case action == pullRemote:
 			err = git.Pull(ctx, s.Root)
 		case action == pushRemote:
@@ -213,7 +220,7 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 		}
 		status := git.ReadStatus(ctx, dir)
 		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
-		r := result{generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
+		r := result{generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
 		if status.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
@@ -295,10 +302,19 @@ func (c *client) update(g layout.Context) {
 				}
 			case fetchRemote:
 				c.notice = "Fetch complete."
-			case fetchAfterSwitch:
-				c.notice = "Branch switched and fetch complete."
-			case fetchAfterStashSwitch:
-				c.notice = "Branch switched and fetch complete. Changes saved in Stashes."
+			case syncAfterSwitch, syncAfterStashSwitch:
+				switch r.branchSync {
+				case git.BranchPulled:
+					c.notice = "Branch switched and pulled."
+				case git.BranchUpstreamMissing:
+					c.notice = "Branch switched. Its upstream is missing."
+					c.remoteOutcome = outcomeNeutral
+				default:
+					c.notice = "Branch switched and fetched. No upstream configured."
+				}
+				if r.action == syncAfterStashSwitch {
+					c.notice += " Changes saved in Stashes."
+				}
 			case pullRemote:
 				c.notice = "Pull complete."
 			case stashFile:
@@ -328,11 +344,11 @@ func (c *client) update(g layout.Context) {
 		c.status = r.status
 		c.applyOperationTab(r, navigated)
 		if r.branchEdit.kind == "Switch" && r.err == nil && len(r.remote.Remotes) > 0 {
-			action := fetchAfterSwitch
+			nextAction := action(syncAfterSwitch)
 			if r.branchStashed {
-				action = fetchAfterStashSwitch
+				nextAction = syncAfterStashSwitch
 			}
-			c.load(c.state.Selected, action)
+			c.load(c.state.Selected, nextAction)
 			return
 		}
 		if r.moduleEdit.action != 0 {
@@ -358,10 +374,11 @@ func (c *client) update(g layout.Context) {
 			switch r.action {
 			case fetchRemote:
 				c.notice = "Fetch failed."
-			case fetchAfterSwitch:
-				c.notice = "Branch switched. Automatic fetch failed."
-			case fetchAfterStashSwitch:
-				c.notice = "Branch switched. Changes saved in Stashes. Automatic fetch failed."
+			case syncAfterSwitch, syncAfterStashSwitch:
+				c.notice = "Branch switched. Automatic sync failed."
+				if r.action == syncAfterStashSwitch {
+					c.notice += " Changes saved in Stashes."
+				}
 			case pullRemote:
 				c.notice = "Pull failed."
 			case pushRemote:
@@ -428,23 +445,23 @@ func (c *client) update(g layout.Context) {
 	if actionsBlocked {
 		// Discard clicks delivered before the disabled frame, including on completion.
 		for i := range c.buttons {
-			if busyToolbarAction(i) {
+			if busyToolbarAction(action(i)) {
 				for c.buttons[i].Clicked(g) {
 				}
 			}
 		}
 	}
 	for i := range c.buttons {
-		if actionsBlocked && busyToolbarAction(i) {
+		if actionsBlocked && busyToolbarAction(action(i)) {
 			continue
 		}
 		if !c.buttons[i].Clicked(g) {
 			continue
 		}
-		if isRemoteAction(i) && g.Now.Before(c.remoteReadyAt) {
+		if isRemoteAction(action(i)) && g.Now.Before(c.remoteReadyAt) {
 			continue
 		}
-		switch i {
+		switch action(i) {
 		case pushRemote:
 			c.browser.close()
 			c.library.close()
@@ -466,7 +483,7 @@ func (c *client) update(g layout.Context) {
 			}
 		case fetchRemote, pullRemote:
 			if c.state.Root != "" {
-				c.load(c.state.Selected, i)
+				c.load(c.state.Selected, action(i))
 			}
 		case changeTheme:
 			c.toggleTheme()

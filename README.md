@@ -42,7 +42,7 @@ Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks f
 
 ## Sync and publish
 
-Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. Ramo also fetches automatically after switching branches in a repository with a configured remote. **Pull** updates the checked-out branch from its configured upstream when Git can fast-forward. If the histories diverge, Ramo displays Git's error. Both actions use your existing Git credentials and refresh the repository view when finished.
+Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. Fetch prunes references to branches deleted on that remote. After a branch switch, Ramo also fetches and fast-forwards the checked-out branch when it has an upstream. **Pull** performs a manual fast-forward update. If the upstream was deleted, the local branch remains and shows **Upstream missing**. If the histories diverge, Ramo displays Git's error.
 
 For a GitHub branch, the status bar shows whether it has an open pull request and summarizes GitHub Actions workflows triggered by that PR's latest pushed commit. Click the PR number to open it in your browser. Ramo checks about every two minutes and after remote operations. Private repositories require a GitHub credential in your Git credential helper with access to the repository and its Actions runs.
 
