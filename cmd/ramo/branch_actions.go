@@ -49,6 +49,7 @@ func (c *client) updateBranchActions(g ctx) {
 			b.form.start("Delete", menu.target.Name)
 		case menu.outside.Clicked(g):
 			menu.open = false
+			b.searchFocus = true
 			return
 		default:
 			return
@@ -56,7 +57,7 @@ func (c *client) updateBranchActions(g ctx) {
 		menu.open = false
 		return
 	}
-	for i := range b.rows {
+	for _, i := range b.matches {
 		if b.rows[i].selectBranch.Clicked(g) && !b.refs[i].Current {
 			c.selectBranch(b.refs[i])
 			return
@@ -85,25 +86,8 @@ func (c *client) drawBranchActions(g ctx) {
 	g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, g.Dp(140))}
 	menu.panel.Layout(g, surface(c.colors.raised, c.colors.border, 6, padding(4, 4, func(g ctx) dim {
 		return vertical.Layout(g,
-			layout.Rigid(c.branchButton(&menu.checkout, "Switch to branch", !menu.target.Current)),
-			layout.Rigid(c.branchButton(&menu.rename, "Rename…", !menu.target.Remote)),
-			layout.Rigid(c.branchButton(&menu.remove, "Delete…", !menu.target.Current && !menu.target.Remote)))
+			layout.Rigid(c.branchButton(&menu.checkout, "Switch to branch", !c.busy && !menu.target.Current)),
+			layout.Rigid(c.branchButton(&menu.rename, "Rename…", !c.busy && !menu.target.Remote)),
+			layout.Rigid(c.branchButton(&menu.remove, "Delete…", !c.busy && !menu.target.Current && !menu.target.Remote)))
 	})))
-}
-
-func (c *client) newBranchButton(g ctx) dim {
-	enabled := !c.state.Initial
-	bg, fg := c.colors.ink, c.colors.panel
-	if !enabled {
-		g = g.Disabled()
-		bg, fg = c.colors.canvas, c.colors.muted
-	} else if c.browser.create.Hovered() {
-		bg = c.colors.muted
-	}
-	return padding(4, 4, func(g ctx) dim {
-		g.Constraints.Min.X = g.Constraints.Max.X
-		return c.browser.create.Layout(g, surface(bg, c.colors.border, 5, padding(12, 10, func(g ctx) dim {
-			return horizontal.Layout(g, layout.Rigid(glyph(buttonIcons[toggle], 17, fg)), layout.Rigid(c.title("  New branch", 14, fg)))
-		})))
-	})(g)
 }

@@ -77,6 +77,48 @@ func (c *client) applyTab(data tabData) {
 	c.setLines(text)
 }
 
+func (c *client) applyOperationTab(r result, navigated bool) {
+	if !navigated && c.view == r.view {
+		if r.data.Selected != c.state.Selected {
+			c.lists[0].Position = layout.Position{}
+		}
+		tab := tabData{snapshot: r.data, revisions: r.revisions, modules: r.modules}
+		c.tabCache.entries[c.view] = &tab
+		c.applyTab(tab)
+		return
+	}
+
+	// The operation started on an older view or selection. Reload what the
+	// user is looking at now, using the status returned by the operation.
+	view, path := c.view, c.state.Selected
+	selected, file := c.revisions.data.selected, c.revisions.data.file
+	fresh := r.status.ForView(view, path)
+	if r.status.Root == "" || fileTab(view) && fresh.Selected == "" {
+		if r.status.Root != "" {
+			fresh.Preview = emptyTabMessage(view)
+		}
+		tab := tabData{snapshot: fresh}
+		c.tabCache.entries[view] = &tab
+		c.applyTab(tab)
+		return
+	}
+	if fileTab(view) {
+		if fresh.Selected == path {
+			fresh.Preview = c.state.Preview
+		}
+		scroll := c.lists[1].Position
+		c.applyTab(tabData{snapshot: fresh})
+		if fresh.Selected == path {
+			c.lists[1].Position = scroll
+		}
+	} else {
+		c.state = fresh
+	}
+	c.requestTab(func(ctx context.Context) tabData {
+		return readTab(ctx, r.status, view, path, selected, file)
+	})
+}
+
 func (c *client) switchTab(view git.View) {
 	if c.view == view {
 		return

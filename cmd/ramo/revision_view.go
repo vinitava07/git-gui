@@ -136,7 +136,7 @@ func stashVerb(action int) string {
 	}
 }
 
-func (c *client) updateRevisions(g ctx) bool {
+func (c *client) updateRevisions(g ctx, actionsBlocked bool) bool {
 	if !revisionTab(c.view) {
 		return false
 	}
@@ -167,7 +167,7 @@ func (c *client) updateRevisions(g ctx) bool {
 			return true
 		}
 	}
-	if c.updateUncommit(g) {
+	if !actionsBlocked && c.updateUncommit(g) {
 		return true
 	}
 	for i := range v.files {
@@ -180,7 +180,7 @@ func (c *client) updateRevisions(g ctx) bool {
 			return true
 		}
 	}
-	if c.view == git.Stashes {
+	if c.view == git.Stashes && !actionsBlocked {
 		c.updateStash(g)
 	}
 	return true
@@ -340,11 +340,11 @@ func (c *client) uncommitControls(g ctx) dim {
 		return dim{}
 	}
 	if !v.confirmUncommit {
-		return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.uncommit, "Uncommit latest…", c.canUncommit())))
+		return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.uncommit, "Uncommit latest…", !c.busy && c.canUncommit())))
 	}
 	return vertical.Layout(g,
 		layout.Rigid(padding(4, 5, c.label("Undo the latest commit and return its files to Staged?", 13, c.colors.ink))),
 		layout.Rigid(func(g ctx) dim {
-			return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.uncommit, "Uncommit", c.canUncommit())), layout.Rigid(c.branchButton(&v.cancel, "Cancel", true)))
+			return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.uncommit, "Uncommit", !c.busy && c.canUncommit())), layout.Rigid(c.branchButton(&v.cancel, "Cancel", !c.busy)))
 		}))
 }

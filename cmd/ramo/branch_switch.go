@@ -50,8 +50,8 @@ func (c *client) branchSwitchContents(g ctx) dim {
 		}),
 		layout.Rigid(func(g ctx) dim {
 			return horizontal.Layout(g,
-				layout.Rigid(c.branchButton(&p.move, "Move changes", true)),
-				layout.Rigid(c.branchButton(&p.stash, "Stash and switch", true)),
-				layout.Rigid(c.branchButton(&p.cancel, "Cancel", true)))
+				layout.Rigid(c.branchButton(&p.move, "Move changes", !c.busy)),
+				layout.Rigid(c.branchButton(&p.stash, "Stash and switch", !c.busy)),
+				layout.Rigid(c.branchButton(&p.cancel, "Cancel", !c.busy)))
 		}))
 }

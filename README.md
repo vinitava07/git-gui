@@ -25,6 +25,8 @@ In **History**, choose **Commit graph** to see commit dots joined by colored bra
 
 Ramo checks for external edits about every three seconds while a repository is open. **Changes** and **Staged** update automatically, including the selected diff. Checked files that are still in the list and your commit draft are preserved. Staging and committing remain explicit actions.
 
+While a repository operation runs, you can still switch tabs, browse files and commits, and resize the panes. Repository actions become available again when the operation finishes.
+
 Double-click a file to open its working copy in the system's default app. Right-click a file to **Stash changes** or **Discard changes**. Stash saves that file's changes in the repository's Git stash. Discard asks for confirmation and restores a tracked file from the index, keeping its staged version. Discarding an untracked file deletes it.
 
 Use **Side by side** above the diff to compare the index with the working tree in Changes, or HEAD with the index in Staged. Choose **Unified** to return to the line-by-line view. The layout stays selected while you browse files.
@@ -58,7 +60,7 @@ Use **Push** to send the current branch to its configured upstream. For a branch
 
 ## Branches
 
-Click **Branches** to see local and remote-tracking branches above the current view. A check marks the current branch. The **Default** badge uses the default branch recorded in Git's local remote refs. Click outside the menu or press Escape to dismiss the menu. **Refresh** reloads local references without contacting a server.
+Click **Branches** to see local and remote-tracking branches above the current view. Type to filter by name, use the arrow keys to highlight a match, and press Enter to switch. A check marks the current branch. The default branch recorded in Git's local remote refs is pinned above the scrollable list. Press Escape to clear the search or close the menu. **Refresh** reloads local references without contacting a server.
 
 Use **New branch** to create a local branch at HEAD. Click a branch to switch to it, or right-click for more actions. If there are local changes, choose **Move changes** to carry them over when Git allows it, **Stash and switch** to save them first, or **Cancel**. Remote-tracking branches use an existing local tracking branch when available or create one. Local branches also offer **Rename** and **Delete**. Deletion requires confirmation and uses Git's default merge and worktree checks.
 

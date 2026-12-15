@@ -47,6 +47,9 @@ func (m *repositoryMenu) report(path string, err error) {
 // A saved path is validated before replacing the active repository. An empty
 // path opens the folder picker, either to add a repository or to locate it.
 func (c *client) openRepository(path, previous string) {
+	if c.busy {
+		return
+	}
 	c.busy = true
 	c.activity = "Opening repository…"
 	c.notice = ""
@@ -69,6 +72,9 @@ func (c *client) openRepository(path, previous string) {
 }
 
 func (c *client) cloneRepository(remote string) {
+	if c.busy {
+		return
+	}
 	c.busy = true
 	c.activity = "Cloning repository…"
 	c.notice = ""
@@ -76,7 +82,7 @@ func (c *client) cloneRepository(remote string) {
 	c.library.err = ""
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	c.stopPreview()
-	c.cancel = cancel
+	c.operationCancel = cancel
 	owner := c.owner
 	go func() {
 		defer cancel()

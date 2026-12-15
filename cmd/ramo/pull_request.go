@@ -92,7 +92,7 @@ func (c *client) applyPullRequest(r pullRequestResult, now time.Time) {
 
 func (c *client) updatePullRequest(g ctx) {
 	b := &c.pullRequest
-	if b.open.Clicked(g) && !c.busy && b.key == c.activePullRequestKey() && b.status.URL != "" {
+	if b.open.Clicked(g) && b.key == c.activePullRequestKey() && b.status.URL != "" {
 		if err := openDefault(b.status.URL); err != nil {
 			c.notice = "Could not open the pull request in your browser."
 			c.remoteOutcome = outcomeNeutral
@@ -124,9 +124,6 @@ func (c *client) pullRequestStatus(g ctx) dim {
 		fg = c.colors.removed
 	case "Running", "Queued", "Canceled":
 		fg = c.colors.modified
-	}
-	if c.busy {
-		g = g.Disabled()
 	}
 	return layout.Inset{Left: 8}.Layout(g, func(g ctx) dim {
 		bg := c.colors.canvas

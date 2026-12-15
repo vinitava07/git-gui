@@ -58,6 +58,7 @@ func (c *client) updateBranchForm(g ctx) {
 	f := &c.browser.form
 	if f.cancel.Clicked(g) {
 		f.reset()
+		c.browser.searchFocus = true
 		return
 	}
 	submit := f.confirm.Clicked(g)
@@ -101,7 +102,7 @@ func (c *client) branchContents(g ctx) dim {
 	f := &c.browser.form
 	if f.kind == "" {
 		return vertical.Layout(g,
-			layout.Rigid(c.newBranchButton),
+			layout.Rigid(c.branchPickerHeader),
 			layout.Rigid(c.branchList))
 	}
 	message := "Create a branch from HEAD."
@@ -138,8 +139,8 @@ func (c *client) branchContents(g ctx) dim {
 			}),
 			layout.Rigid(func(g ctx) dim {
 				return horizontal.Layout(g,
-					layout.Rigid(c.branchButton(&f.confirm, f.kind, f.ready())),
-					layout.Rigid(c.branchButton(&f.cancel, "Cancel", true)))
+					layout.Rigid(c.branchButton(&f.confirm, f.kind, !c.busy && f.ready())),
+					layout.Rigid(c.branchButton(&f.cancel, "Cancel", !c.busy)))
 			}))
 	})(g)
 }

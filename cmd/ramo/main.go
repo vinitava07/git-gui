@@ -17,7 +17,9 @@ import (
 )
 
 type result struct {
+	generation      int
 	data            git.Snapshot
+	commitMessage   string
 	uncommitMessage string
 	view            git.View
 	uncommitted     bool
@@ -39,53 +41,55 @@ type selection struct {
 	err      error
 }
 type client struct {
-	light             bool
-	lastRepo          string
-	repositories      []string
-	library           repositoryMenu
-	fileMenu          fileMenu
-	startupFallback   string
-	colors            palette
-	owner             uintptr
-	win               app.Window
-	theme             *material.Theme
-	dir               string
-	view              git.View
-	buttons           [17]widget.Clickable
-	remote            git.RemoteInfo
-	publish           publishMenu
-	revisions         revisionView
-	modules           moduleView
-	browser           branchBrowser
-	split             bool
-	pairs             []diffPair
-	numbers           []numbers
-	added, removed    int
-	items             []fileRow
-	marks             marks
-	previews          chan preview
-	generation        int
-	lists             [2]widget.List
-	message           widget.Editor
-	changesSplit      paneSplit
-	commitFormSplit   paneSplit
-	revisionsSplit    paneSplit
-	revisionDiffSplit paneSplit
-	state             git.Snapshot
-	status            git.Snapshot
-	tabCache          tabCache
-	refresh           autoRefresh
-	pullRequest       pullRequestBadge
-	lines             []string
-	notice            string
-	dismissNotice     widget.Clickable
-	busy              bool
-	activity          string
-	remoteReadyAt     time.Time
-	remoteOutcome     operationOutcome
-	cancel            context.CancelFunc
-	results           chan result
-	picked            chan selection
+	light              bool
+	lastRepo           string
+	repositories       []string
+	library            repositoryMenu
+	fileMenu           fileMenu
+	startupFallback    string
+	colors             palette
+	owner              uintptr
+	win                app.Window
+	theme              *material.Theme
+	dir                string
+	view               git.View
+	buttons            [17]widget.Clickable
+	remote             git.RemoteInfo
+	publish            publishMenu
+	revisions          revisionView
+	modules            moduleView
+	browser            branchBrowser
+	split              bool
+	pairs              []diffPair
+	numbers            []numbers
+	added, removed     int
+	items              []fileRow
+	marks              marks
+	previews           chan preview
+	generation         int
+	lists              [2]widget.List
+	message            widget.Editor
+	changesSplit       paneSplit
+	commitFormSplit    paneSplit
+	revisionsSplit     paneSplit
+	revisionDiffSplit  paneSplit
+	state              git.Snapshot
+	status             git.Snapshot
+	tabCache           tabCache
+	refresh            autoRefresh
+	pullRequest        pullRequestBadge
+	lines              []string
+	notice             string
+	dismissNotice      widget.Clickable
+	busy               bool
+	activity           string
+	remoteReadyAt      time.Time
+	remoteOutcome      operationOutcome
+	cancel             context.CancelFunc
+	operationCancel    context.CancelFunc
+	moduleOperationErr error
+	results            chan result
+	picked             chan selection
 }
 
 const (
@@ -126,8 +130,9 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 	if c.busy {
 		return
 	}
-	c.stopPreview()
-	c.tabCache.clear()
+	if c.refresh.cancel != nil {
+		c.refresh.cancel()
+	}
 	c.fileMenu.open = false
 	if edit.kind == "" {
 		c.browser.close()
@@ -137,6 +142,7 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 	if module.action != 0 {
 		c.activity = module.progress()
 		c.modules.err = nil
+		c.moduleOperationErr = nil
 	}
 	c.notice = ""
 	c.remoteOutcome = outcomeNeutral
@@ -147,13 +153,14 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	c.cancel = cancel
+	c.operationCancel = cancel
 	paths := c.marks.paths(c.state.Files)
 	target := c.fileMenu.file
 	revisions := c.revisions.data
 	restoreStashIndex := c.revisions.restoreIndex.Value
 	remoteName := c.publish.remote
 	s, v, dir, msg := c.state, c.view, c.dir, c.message.Text()
+	generation := c.generation
 	go func() {
 		defer cancel()
 		var err error
@@ -206,7 +213,7 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 		}
 		status := git.ReadStatus(ctx, dir)
 		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
-		r := result{view: v, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
+		r := result{generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
 		if status.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
@@ -229,6 +236,10 @@ func (c *client) update(g layout.Context) {
 	select {
 	case r := <-c.results:
 		c.busy = false
+		c.operationCancel = nil
+		navigated := c.generation != r.generation
+		c.stopPreview()
+		c.tabCache.clear()
 		if r.action == reload || isRemoteAction(r.action) {
 			c.pullRequest.refresh()
 		}
@@ -240,9 +251,11 @@ func (c *client) update(g layout.Context) {
 			}
 		}
 		if r.uncommitted {
-			c.view = r.view
-			c.lists[0].Position = layout.Position{}
-			c.marks = marks{}
+			if !navigated {
+				c.view = r.view
+				c.lists[0].Position = layout.Position{}
+				c.marks = marks{}
+			}
 			if strings.TrimSpace(c.message.Text()) == "" {
 				c.message.SetText(r.uncommitMessage)
 			}
@@ -295,11 +308,10 @@ func (c *client) update(g layout.Context) {
 			}
 		}
 		if r.action == commit && r.err == nil {
-			c.message.SetText("")
+			if c.message.Text() == r.commitMessage {
+				c.message.SetText("")
+			}
 			c.notice = "Committed locally."
-		}
-		if r.data.Selected != c.state.Selected {
-			c.lists[0].Position = layout.Position{}
 		}
 		if c.startupFallback != "" {
 			fallback := c.startupFallback
@@ -314,9 +326,7 @@ func (c *client) update(g layout.Context) {
 			c.rememberRepository(r.data.Root)
 		}
 		c.status = r.status
-		tab := tabData{snapshot: r.data, revisions: r.revisions, modules: r.modules}
-		c.tabCache.entries[c.view] = &tab
-		c.applyTab(tab)
+		c.applyOperationTab(r, navigated)
 		if r.branchEdit.kind == "Switch" && r.err == nil && len(r.remote.Remotes) > 0 {
 			action := fetchAfterSwitch
 			if r.branchStashed {
@@ -326,7 +336,10 @@ func (c *client) update(g layout.Context) {
 			return
 		}
 		if r.moduleEdit.action != 0 {
-			c.modules.finish(r.moduleEdit, r.err)
+			c.moduleOperationErr = r.err
+			if c.view == git.SubmoduleView && !navigated {
+				c.modules.finish(r.moduleEdit, r.err)
+			}
 			c.notice = r.moduleEdit.completed()
 			if r.err != nil {
 				c.notice = "Submodule operation failed."
@@ -356,12 +369,14 @@ func (c *client) update(g layout.Context) {
 			case publishRemote:
 				c.notice = "Publish failed."
 			}
-			if revisionTab(c.view) {
-				c.revisions.data.err = r.err.Error()
-			} else if c.view == git.SubmoduleView {
-				c.modules.err = r.err
-			} else {
-				c.setLines(r.err.Error())
+			if !navigated && c.view == r.view {
+				if revisionTab(c.view) {
+					c.revisions.data.err = r.err.Error()
+				} else if c.view == git.SubmoduleView {
+					c.modules.err = r.err
+				} else {
+					c.setLines(r.err.Error())
+				}
 			}
 		}
 	case r := <-c.refresh.results:
@@ -385,6 +400,7 @@ func (c *client) update(g layout.Context) {
 		}
 	case p := <-c.picked:
 		c.busy = false
+		c.operationCancel = nil
 		if p.err != nil {
 			if c.view == git.SubmoduleView && !c.library.open {
 				c.modules.err = p.err
@@ -399,6 +415,7 @@ func (c *client) update(g layout.Context) {
 				c.message.SetText("")
 			}
 			c.marks = marks{}
+			c.moduleOperationErr = nil
 			c.browser.close()
 			c.dir = p.path
 			c.view = git.Changes
@@ -407,15 +424,20 @@ func (c *client) update(g layout.Context) {
 	default:
 	}
 	c.updatePullRequest(g)
-	if wasBusy || c.busy {
+	actionsBlocked := wasBusy || c.busy
+	if actionsBlocked {
 		// Discard clicks delivered before the disabled frame, including on completion.
 		for i := range c.buttons {
-			for c.buttons[i].Clicked(g) {
+			if busyToolbarAction(i) {
+				for c.buttons[i].Clicked(g) {
+				}
 			}
 		}
-		return
 	}
 	for i := range c.buttons {
+		if actionsBlocked && busyToolbarAction(i) {
+			continue
+		}
 		if !c.buttons[i].Clicked(g) {
 			continue
 		}
@@ -458,7 +480,7 @@ func (c *client) update(g layout.Context) {
 			if c.browser.open {
 				c.browser.close()
 			} else {
-				c.browser.open = true
+				c.browser.show()
 			}
 		case changeLayout:
 			c.split = !c.split
@@ -490,7 +512,9 @@ func (c *client) update(g layout.Context) {
 		}
 		return
 	}
-	if c.updatePublish(g) || c.updateRepositories(g) || c.updateMenu(g) || c.updateFileMenu(g) || c.updateRevisions(g) || c.updateSubmodules(g) {
+	if (!actionsBlocked && (c.updatePublish(g) || c.updateRepositories(g))) ||
+		c.updateMenu(g, actionsBlocked) || (!actionsBlocked && c.updateFileMenu(g)) ||
+		c.updateRevisions(g, actionsBlocked) || (!actionsBlocked && c.updateSubmodules(g)) {
 		return
 	}
 	for i := range c.items {
@@ -503,7 +527,7 @@ func (c *client) update(g layout.Context) {
 				continue
 			}
 		}
-		if !box && click.NumClicks == 2 && click.Modifiers == 0 && c.state.Root != "" {
+		if !actionsBlocked && !box && click.NumClicks == 2 && click.Modifiers == 0 && c.state.Root != "" {
 			c.load(c.state.Files[i].Path, openFile)
 			return
 		}
@@ -533,6 +557,9 @@ func main() {
 				c.owner = windowHandle(e)
 				setWindowIcon(c.owner)
 			case app.DestroyEvent:
+				if c.operationCancel != nil {
+					c.operationCancel()
+				}
 				if c.cancel != nil {
 					c.cancel()
 				}
