@@ -15,6 +15,7 @@ const (
 	Changes View = iota
 	Staged
 	History
+	Stashes
 )
 
 const limit = 512 * 1024

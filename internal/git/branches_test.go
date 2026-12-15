@@ -32,3 +32,44 @@ func TestBranches(t *testing.T) {
 		t.Fatal("repository changed")
 	}
 }
+
+func TestBranchManagement(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	must := func(args ...string) {
+		t.Helper()
+		if _, err := run(ctx, root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("init", "-b", "main")
+	must("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial")
+	if err := CreateBranch(ctx, root, "topic/new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateBranch(ctx, root, "topic/new"); err == nil {
+		t.Fatal("duplicate branch created")
+	}
+	if err := RenameBranch(ctx, root, "topic/new", "main"); err == nil {
+		t.Fatal("existing branch replaced")
+	}
+	if err := RenameBranch(ctx, root, "topic/new", "topic/review"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteBranch(ctx, root, "main"); err == nil {
+		t.Fatal("current branch deleted")
+	}
+	if err := DeleteBranch(ctx, root, "topic/review"); err != nil {
+		t.Fatal(err)
+	}
+	must("switch", "-c", "unmerged")
+	must("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "unmerged change")
+	must("switch", "main")
+	if err := DeleteBranch(ctx, root, "unmerged"); err == nil {
+		t.Fatal("unmerged branch deleted")
+	}
+	refs, err := Branches(ctx, root)
+	if err != nil || len(refs) != 2 || refs[0].Name != "main" || !refs[0].Current || refs[1].Name != "unmerged" {
+		t.Fatal(refs, err)
+	}
+}

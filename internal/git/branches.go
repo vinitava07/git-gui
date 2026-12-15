@@ -30,3 +30,18 @@ func Branches(ctx context.Context, dir string) ([]Branch, error) {
 	}
 	return refs, nil
 }
+
+func CreateBranch(ctx context.Context, root, name string) error {
+	_, err := run(ctx, root, "branch", "--", name)
+	return err
+}
+
+func RenameBranch(ctx context.Context, root, oldName, newName string) error {
+	_, err := run(ctx, root, "branch", "-m", "--", oldName, newName)
+	return err
+}
+
+func DeleteBranch(ctx context.Context, root, name string) error {
+	_, err := run(ctx, root, "branch", "-d", "--", name)
+	return err
+}

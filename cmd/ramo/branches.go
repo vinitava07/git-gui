@@ -5,7 +5,9 @@ import (
 	"image"
 	"strings"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -23,11 +25,17 @@ type branchBrowser struct {
 	panel   widget.Clickable
 	refs    []git.Branch
 	local   int
+	form    branchForm
+	create  widget.Clickable
+	rows    []branchRow
+	actions branchActions
 	err     error
 }
 
 func (b *branchBrowser) populate(refs []git.Branch, err error) {
 	b.refs, b.err = refs, err
+	b.actions.open = false
+	b.rows = make([]branchRow, len(refs))
 	b.list.Axis = layout.Vertical
 	b.list.Position = layout.Position{}
 	b.local = 0
@@ -40,19 +48,40 @@ func (b *branchBrowser) populate(refs []git.Branch, err error) {
 
 func (b *branchBrowser) close() {
 	b.open = false
+	b.actions.open = false
+	b.form.reset()
 }
-func (c *client) updateMenu(g ctx) {
+
+func (c *client) updateMenu(g ctx) bool {
 	b := &c.browser
 	if !b.open {
-		return
+		return false
 	}
 	if b.outside.Clicked(g) {
 		b.close()
-		return
+		return true
 	}
 	if _, ok := g.Event(key.Filter{Name: key.NameEscape}); ok {
-		b.close()
+		if b.actions.open {
+			b.actions.open = false
+		} else if b.form.kind != "" {
+			b.form.reset()
+		} else {
+			b.close()
+		}
+		return true
 	}
+	if b.form.kind != "" {
+		c.updateBranchForm(g)
+		return true
+	}
+	if b.create.Clicked(g) && !c.state.Initial {
+		b.actions.open = false
+		b.form.start("Create", "")
+		return true
+	}
+	c.updateBranchActions(g)
+	return true
 }
 
 func (c *client) branchTitle() string {
@@ -68,16 +97,29 @@ func (c *client) branchTitle() string {
 
 func (c *client) branchMenu(g ctx) {
 	b := &c.browser
-	width := min(g.Dp(354), g.Constraints.Max.X-g.Dp(32))
+	width := min(g.Dp(480), g.Constraints.Max.X-g.Dp(32))
 	height := min(g.Dp(396), g.Constraints.Max.Y-b.y-g.Dp(18))
 	if width <= 0 || height <= 0 {
 		return
 	}
 	// Consume the dismissal click before it can reach a file or staging control.
 	b.outside.Layout(g, func(g ctx) dim { return dim{Size: g.Constraints.Max} })
-	defer op.Offset(image.Pt(g.Constraints.Max.X-g.Dp(8)-width, b.y)).Push(g.Ops).Pop()
+	popup := op.Offset(image.Pt(g.Constraints.Max.X-g.Dp(8)-width, b.y)).Push(g.Ops)
+	original := g
+
 	g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, height)}
 	b.panel.Layout(g, layoutMenu(c))
+	popup.Pop()
+	if b.actions.open {
+		c.drawBranchActions(original)
+	}
+	if g.Enabled() {
+		area := clip.Rect{Max: original.Constraints.Max}.Push(g.Ops)
+		pass := pointer.PassOp{}.Push(g.Ops)
+		event.Op(g.Ops, &b.actions.pointer)
+		pass.Pop()
+		area.Pop()
+	}
 }
 
 func layoutMenu(c *client) layout.Widget {
@@ -86,7 +128,7 @@ func layoutMenu(c *client) layout.Widget {
 			r := image.Rectangle{Max: g.Constraints.Min}.Add(image.Pt(0, g.Dp(5))).Inset(-2)
 			paint.FillShape(g.Ops, rgb(c.colors.shadow), clip.UniformRRect(r, g.Dp(12)).Op(g.Ops))
 			return dim{Size: g.Constraints.Min}
-		}, surface(c.colors.raised, c.colors.border, 10, padding(7, 7, c.branchList)))
+		}, surface(c.colors.raised, c.colors.border, 10, padding(7, 7, c.branchContents)))
 	}
 }
 
@@ -115,13 +157,18 @@ func (c *client) branchList(g ctx) dim {
 				bg, fg, icon = c.colors.selected, c.colors.ink, buttonIcons[commit]
 			}
 			g.Constraints.Min.X = g.Constraints.Max.X
-			return surface(bg, 0, 6, padding(9, 9, func(g ctx) dim {
+			row := surface(bg, 0, 6, padding(9, 9, func(g ctx) dim {
 				return horizontal.Layout(g, layout.Rigid(glyph(icon, 16, fg)), layout.Flexed(1, padding(9, 0, func(g ctx) dim {
 					name := material.Label(c.theme, 14, ref.Name)
 					name.Color = rgb(fg)
 					return name.Layout(g)
 				})), layout.Rigid(c.label(ref.Hash, 12, c.colors.muted)))
 			}))(g)
+			if g.Enabled() {
+				defer clip.Rect{Max: row.Size}.Push(g.Ops).Pop()
+				event.Op(g.Ops, &b.rows[i])
+			}
+			return row
 		}))
 	})
 }

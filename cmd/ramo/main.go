@@ -8,88 +8,158 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"os"
-	"path/filepath"
+
 	"ramo/internal/git"
 	"strings"
 	"time"
 )
 
 type result struct {
-	data      git.Snapshot
-	branches  []git.Branch
-	branchErr error
-	action    int
-	err       error
+	data       git.Snapshot
+	remote     git.RemoteInfo
+	revisions  revisionData
+	branches   []git.Branch
+	branchErr  error
+	action     int
+	branchEdit branchEdit
+	err        error
 }
 type selection struct {
-	path string
-	err  error
+	path     string
+	previous string
+	err      error
 }
 type client struct {
-	light          bool
-	colors         palette
-	owner          uintptr
-	win            app.Window
-	theme          *material.Theme
-	dir            string
-	view           git.View
-	buttons        [11]widget.Clickable
-	browser        branchBrowser
-	split          bool
-	pairs          []diffPair
-	numbers        []numbers
-	added, removed int
-	items          []fileRow
-	marks          marks
-	previews       chan preview
-	generation     int
-	lists          [2]widget.List
-	message        widget.Editor
-	state          git.Snapshot
-	lines          []string
-	notice         string
-	busy           bool
-	cancel         context.CancelFunc
-	results        chan result
-	picked         chan selection
+	light           bool
+	lastRepo        string
+	repositories    []string
+	library         repositoryMenu
+	fileMenu        fileMenu
+	startupFallback string
+	colors          palette
+	owner           uintptr
+	win             app.Window
+	theme           *material.Theme
+	dir             string
+	view            git.View
+	buttons         [15]widget.Clickable
+	remote          git.RemoteInfo
+	publish         publishMenu
+	revisions       revisionView
+	browser         branchBrowser
+	split           bool
+	pairs           []diffPair
+	numbers         []numbers
+	added, removed  int
+	items           []fileRow
+	marks           marks
+	previews        chan preview
+	generation      int
+	lists           [2]widget.List
+	message         widget.Editor
+	state           git.Snapshot
+	lines           []string
+	notice          string
+	busy            bool
+	cancel          context.CancelFunc
+	results         chan result
+	picked          chan selection
 }
 
 const (
-	changeTheme  = 10
-	changeLayout = 7
-	branches     = 8
-	selectAll    = 9
-	reload       = -1
-	toggle       = 5
-	commit       = 6
+	changeTheme   = 10
+	fetchRemote   = 11
+	pushRemote    = 13
+	stashes       = 14
+	publishRemote = -5
+	stashApply    = -6
+	stashPop      = -7
+	stashDrop     = -8
+	pullRemote    = 12
+	changeLayout  = 7
+	branches      = 8
+	selectAll     = 9
+	reload        = -1
+	stashFile     = -2
+	discardFile   = -3
+	openFile      = -4
+	toggle        = 5
+	commit        = 6
 )
 
 func (c *client) load(path string, action int) {
+	c.runAction(path, action, branchEdit{})
+}
+
+func (c *client) runAction(path string, action int, edit branchEdit) {
 	if c.busy {
 		return
 	}
 	c.stopPreview()
-	c.browser.close()
+	c.fileMenu.open = false
+	if edit.kind == "" {
+		c.browser.close()
+	}
 	c.busy = true
 	c.notice = ""
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	timeout := 30 * time.Second
+	if isRemoteAction(action) {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	c.cancel = cancel
 	paths := c.marks.paths(c.state.Files)
+	target := c.fileMenu.file
+	revisions := c.revisions.data
+	remoteName := c.publish.remote
 	s, v, dir, msg := c.state, c.view, c.dir, c.message.Text()
 	go func() {
 		defer cancel()
 		var err error
 
-		switch action {
-		case toggle:
+		switch {
+		case edit.kind != "":
+			err = edit.run(ctx, s.Root)
+		case action == stashFile:
+			err = git.StashFile(ctx, s.Root, target.Path)
+		case action == discardFile:
+			err = git.DiscardFile(ctx, s.Root, target)
+		case action == openFile:
+			err = openWorkingFile(s.Root, path)
+		case action == fetchRemote:
+			err = git.Fetch(ctx, s.Root)
+		case action == pullRemote:
+			err = git.Pull(ctx, s.Root)
+		case action == pushRemote:
+			err = git.Push(ctx, s.Root)
+		case action == publishRemote:
+			err = git.Publish(ctx, s.Root, remoteName)
+		case action == stashApply || action == stashPop || action == stashDrop:
+			err = git.UseStash(ctx, s.Root, stashVerb(action), revisions.selected)
+		case action == toggle:
 			err = git.Toggle(ctx, s, v, paths)
-		case commit:
+		case action == commit:
 			err = git.Commit(ctx, s.Root, msg)
 		}
+		if isRemoteAction(action) {
+			if ctx.Err() != nil {
+				if err == nil {
+					err = ctx.Err()
+				}
+				// Refresh with a fresh deadline after a remote operation times out.
+				var cancelReload context.CancelFunc
+				ctx, cancelReload = context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancelReload()
+			}
+		}
 		data := git.Read(ctx, dir, v, path)
-		r := result{data: data, action: action, err: err}
+		r := result{data: data, action: action, err: err, branchEdit: edit}
 		if data.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, data.Root)
+			r.remote = git.RemoteStatus(ctx, data.Root)
+			if v == git.History && !data.Initial || v == git.Stashes {
+				r.revisions = readRevisions(ctx, data.Root, v, revisions.selected.ID, revisions.file)
+			}
 		}
 		c.results <- r
 		c.win.Invalidate()
@@ -100,12 +170,53 @@ func (c *client) update(g layout.Context) {
 	case r := <-c.results:
 		c.busy = false
 		c.browser.populate(r.branches, r.branchErr)
+		c.remote = r.remote
+		c.revisions.populate(r.revisions)
+		if r.branchEdit.kind == "Switch" && r.err == nil {
+			c.notice = "Branch switched."
+		}
+		if r.branchEdit.kind != "" && r.branchEdit.kind != "Switch" {
+			if r.err == nil {
+				c.browser.form.reset()
+				c.notice = "Branch updated."
+			} else {
+				c.browser.form.err = r.err.Error()
+			}
+		}
+		if r.err == nil {
+			switch r.action {
+			case pushRemote, publishRemote:
+				c.notice = "Push complete."
+			case stashApply, stashPop, stashDrop:
+				c.notice = "Stash " + stashVerb(r.action) + " complete."
+			case fetchRemote:
+				c.notice = "Fetch complete."
+			case pullRemote:
+				c.notice = "Pull complete."
+			case stashFile:
+				c.notice = "File changes stashed."
+			case discardFile:
+				c.notice = "Working tree changes discarded."
+			}
+		}
 		if r.action == commit && r.err == nil {
 			c.message.SetText("")
 			c.notice = "Committed locally."
 		}
 		if r.data.Selected != c.state.Selected {
 			c.lists[0].Position = layout.Position{}
+		}
+		if c.startupFallback != "" {
+			fallback := c.startupFallback
+			c.startupFallback = ""
+			if r.data.Root == "" && c.dir != fallback {
+				c.dir = fallback
+				c.load("", reload)
+				return
+			}
+		}
+		if r.data.Root != "" && r.data.Root != c.state.Root {
+			c.rememberRepository(r.data.Root)
 		}
 		c.state = r.data
 		c.items = make([]fileRow, len(r.data.Files))
@@ -117,9 +228,15 @@ func (c *client) update(g layout.Context) {
 		if r.data.Error != "" {
 			preview = r.data.Error
 		}
-		if r.err != nil {
+		if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
 			preview = r.err.Error()
 			c.notice = "Git operation failed."
+		}
+		if c.view == git.History {
+			preview = r.revisions.diff
+		}
+		if r.err != nil && (c.view == git.Stashes || c.view == git.History) {
+			c.revisions.data.err = r.err.Error()
 		}
 		c.setLines(preview)
 	case d := <-c.previews:
@@ -132,8 +249,11 @@ func (c *client) update(g layout.Context) {
 	case p := <-c.picked:
 		c.busy = false
 		if p.err != nil {
-			c.notice = p.err.Error()
+			c.library.report(p.previous, p.err)
 		} else if p.path != "" {
+			delete(c.library.unavailable, p.previous)
+			c.replaceRepository(p.previous, p.path)
+			c.library.close()
 			if c.dir != p.path {
 				c.message.SetText("")
 			}
@@ -153,6 +273,25 @@ func (c *client) update(g layout.Context) {
 			continue
 		}
 		switch i {
+		case pushRemote:
+			c.browser.close()
+			c.library.close()
+			c.fileMenu.open = false
+			if c.remote.Branch != "" && len(c.remote.Remotes) > 0 {
+				if c.remote.Upstream != "" {
+					c.load(c.state.Selected, pushRemote)
+				} else {
+					c.publish.show(c.remote.Remotes)
+				}
+			}
+		case stashes:
+			if c.view != git.Stashes {
+				c.showRevisions(git.Stashes)
+			}
+		case fetchRemote, pullRemote:
+			if c.state.Root != "" {
+				c.load(c.state.Selected, i)
+			}
 		case changeTheme:
 			c.toggleTheme()
 		case selectAll:
@@ -169,24 +308,22 @@ func (c *client) update(g layout.Context) {
 			}
 		case changeLayout:
 			c.split = !c.split
+			c.saveSettings()
 			c.lists[1].Position = layout.Position{}
 		case 0:
-			c.notice = ""
-			c.busy = true
-			owner := c.owner
-			go func() {
-				path, err := choose(owner)
-				if err == nil && path != "" {
-					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					defer cancel()
-					path, err = git.Root(ctx, path)
-				}
-				c.picked <- selection{path, err}
-				c.win.Invalidate()
-			}()
+			c.browser.close()
+			if c.library.open {
+				c.library.close()
+			} else {
+				c.library.show(c.repositories)
+			}
 		case 1:
 			c.load(c.state.Selected, reload)
-		case 2, 3, 4:
+		case 4:
+			if c.view != git.History {
+				c.showRevisions(git.History)
+			}
+		case 2, 3:
 			c.browser.close()
 			if c.view != git.View(i-2) {
 				c.marks = marks{}
@@ -204,7 +341,9 @@ func (c *client) update(g layout.Context) {
 		}
 		return
 	}
-	c.updateMenu(g)
+	if c.updatePublish(g) || c.updateRepositories(g) || c.updateMenu(g) || c.updateFileMenu(g) || c.updateRevisions(g) {
+		return
+	}
 	for i := range c.items {
 		item := &c.items[i]
 		click, box := item.box.Update(g)
@@ -214,6 +353,10 @@ func (c *client) update(g layout.Context) {
 			if !ok {
 				continue
 			}
+		}
+		if !box && click.NumClicks == 2 && click.Modifiers == 0 && c.state.Root != "" {
+			c.load(c.state.Files[i].Path, openFile)
+			return
 		}
 		c.marks.apply(c.state.Files, i, click.Modifiers, box)
 		c.preview(c.state.Files[i].Path)
@@ -225,12 +368,9 @@ func (c *client) canCommit() bool {
 func main() {
 	go func() {
 		c := client{previews: make(chan preview, 2), theme: material.NewTheme(), results: make(chan result, 8), picked: make(chan selection, 1)}
-		c.readTheme()
+		c.readSettings()
 		c.theme.Face = "Segoe UI, Noto Sans, sans-serif"
-		c.dir, _ = os.Getwd()
-		if len(os.Args) > 1 {
-			c.dir, _ = filepath.Abs(os.Args[1])
-		}
+		c.setStartupRepo(os.Args[1:])
 		c.win.Option(app.Title("Ramo | Git"), app.Size(1120, 720), app.MinSize(900, 560))
 		c.message.SingleLine = true
 		c.load("", reload)

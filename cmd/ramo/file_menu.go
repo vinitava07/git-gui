@@ -1,0 +1,118 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"os"
+	"path/filepath"
+
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+	"ramo/internal/git"
+)
+
+type fileMenu struct {
+	open, confirm                          bool
+	file                                   git.File
+	position                               image.Point
+	pointer                                byte
+	stash, discard, cancel, outside, panel widget.Clickable
+}
+
+func (c *client) updateFileMenu(g ctx) bool {
+	m := &c.fileMenu
+	for {
+		raw, ok := g.Event(pointer.Filter{Target: &m.pointer, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := raw.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
+			m.position = e.Position.Round()
+		}
+	}
+	if m.open {
+		if _, ok := g.Event(key.Filter{Name: key.NameEscape}); ok {
+			m.open = false
+			return true
+		}
+		switch {
+		case m.outside.Clicked(g) || m.cancel.Clicked(g):
+			m.open = false
+		case m.stash.Clicked(g) && !m.confirm:
+			c.load(m.file.Path, stashFile)
+		case m.discard.Clicked(g) && m.file.Code[1] != ' ':
+			if m.confirm {
+				c.load(m.file.Path, discardFile)
+			} else {
+				m.confirm = true
+			}
+		}
+		return true
+	}
+	for i := range c.items {
+		for {
+			raw, ok := g.Event(pointer.Filter{Target: &c.items[i].context, Kinds: pointer.Press})
+			if !ok {
+				break
+			}
+			if e, ok := raw.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
+				m.file = c.state.Files[i]
+				m.open, m.confirm = true, false
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *client) drawFileMenu(g ctx) {
+	m := &c.fileMenu
+	m.outside.Layout(g, func(g ctx) dim { return dim{Size: g.Constraints.Max} })
+	width, height := g.Dp(224), g.Dp(124)
+	if m.confirm {
+		width, height = g.Dp(340), g.Dp(200)
+	}
+	x := max(0, min(m.position.X, g.Constraints.Max.X-width-g.Dp(6)))
+	y := max(0, min(m.position.Y, g.Constraints.Max.Y-height-g.Dp(6)))
+	defer op.Offset(image.Pt(x, y)).Push(g.Ops).Pop()
+	g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, height)}
+	m.panel.Layout(g, surface(c.colors.raised, c.colors.border, 6, padding(6, 6, func(g ctx) dim {
+		if !m.confirm {
+			return vertical.Layout(g,
+				layout.Rigid(c.branchButton(&m.stash, "Stash changes", true)),
+				layout.Rigid(c.branchButton(&m.discard, "Discard changes…", m.file.Code[1] != ' ')))
+		}
+		description := "Discard unstaged edits and restore this file from the Git index?"
+		if m.file.Code == "??" {
+			description = "Permanently delete this untracked file?"
+		}
+		return vertical.Layout(g,
+			layout.Rigid(padding(5, 4, c.title(m.file.Path, 14, c.colors.ink))),
+			layout.Rigid(padding(5, 4, material.Label(c.theme, 13, description).Layout)),
+			layout.Rigid(func(g ctx) dim {
+				return horizontal.Layout(g,
+					layout.Rigid(c.branchButton(&m.discard, "Discard", true)),
+					layout.Rigid(c.branchButton(&m.cancel, "Cancel", true)))
+			}))
+	})))
+}
+
+func openWorkingFile(root, name string) error {
+	path := filepath.FromSlash(name)
+	if !filepath.IsLocal(path) {
+		return fmt.Errorf("Invalid file path.")
+	}
+	absolute := filepath.Join(root, path)
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("Select a regular file to open.")
+	}
+	return openDefault(absolute)
+}

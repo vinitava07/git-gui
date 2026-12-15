@@ -53,12 +53,27 @@ func TestBranchClick(t *testing.T) {
 	if !c.browser.open || c.browser.list.Position.Count != 2 || c.lists[1].Position.Count != 1 {
 		t.Fatal("expected both popup and diff", c.browser.open, c.browser.list.Position, c.lists[1].Position, c.browser.y)
 	}
-	click(780, float32(c.browser.y+45))
+	move(780, float32(c.browser.y+45))
 	now = now.Add(time.Second)
 	frame()
 	if !c.browser.open {
 		t.Fatal("menu closed while hovering over list")
 	}
+	right := pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonSecondary, Position: f32.Pt(780, float32(c.browser.y+99))}
+	router.Queue(right)
+	right.Kind = pointer.Release
+	right.Buttons = 0
+	router.Queue(right)
+	frame()
+	if !c.browser.actions.open || c.browser.actions.target.Name != "main" || c.browser.actions.position != right.Position.Round() {
+		t.Fatal(c.browser.actions)
+	}
+	click(795, float32(c.browser.y+145))
+	if c.browser.form.kind != "Rename" || c.browser.form.target != "main" {
+		t.Fatal("right-click menu did not open rename form")
+	}
+	c.browser.form.cancel.Click()
+	frame()
 	move(50, 420)
 	now = now.Add(time.Second)
 	frame()
@@ -76,5 +91,41 @@ func TestBranchClick(t *testing.T) {
 	click(50, 420)
 	if c.browser.open || !c.marks.checked["sample"] || c.state.Selected != "sample" {
 		t.Fatal("menu did not close cleanly")
+	}
+}
+
+func TestBranchManagementMenu(t *testing.T) {
+	c := client{theme: material.NewTheme()}
+	c.state.Root = "test"
+	c.browser.open = true
+	c.browser.populate([]git.Branch{{Name: "main", Current: true}, {Name: "topic"}, {Name: "origin/main", Remote: true}}, nil)
+	g := layout.Context{}
+	c.browser.create.Click()
+	c.update(g)
+	if c.browser.form.kind != "Create" || c.browser.form.ready() {
+		t.Fatal("expected a blank creation form")
+	}
+	c.browser.form.cancel.Click()
+	c.update(g)
+	c.browser.actions.open = true
+	c.browser.actions.target = c.browser.refs[0]
+	c.browser.actions.remove.Click()
+	c.update(g)
+	if c.browser.form.kind != "" {
+		t.Fatal("current branch offered for deletion")
+	}
+	c.browser.actions.target = c.browser.refs[1]
+	c.browser.actions.rename.Click()
+	c.update(g)
+	if c.browser.form.kind != "Rename" || c.browser.form.name.Text() != "topic" || c.browser.form.ready() {
+		t.Fatal("expected rename form prefilled with old name")
+	}
+	c.browser.form.cancel.Click()
+	c.update(g)
+	c.browser.actions.open = true
+	c.browser.actions.remove.Click()
+	c.update(g)
+	if c.browser.form.kind != "Delete" || c.browser.form.target != "topic" || c.busy {
+		t.Fatal("expected confirmation before deletion")
 	}
 }

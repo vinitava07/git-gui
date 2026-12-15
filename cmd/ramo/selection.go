@@ -10,7 +10,10 @@ import (
 	"ramo/internal/git"
 )
 
-type fileRow struct{ box, row widget.Clickable }
+type fileRow struct {
+	box, row widget.Clickable
+	context  byte
+}
 type marks struct {
 	checked map[string]bool
 	anchor  string

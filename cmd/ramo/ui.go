@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -97,7 +99,7 @@ func (c *client) file(g ctx, j int) dim {
 	} else if checked {
 		background(g, c.colors.checked)
 	}
-	return layout.Flex{Alignment: layout.Middle}.Layout(g,
+	row := layout.Flex{Alignment: layout.Middle}.Layout(g,
 		layout.Rigid(func(g ctx) dim {
 			return item.box.Layout(g, func(g ctx) dim {
 				return layout.UniformInset(10).Layout(g, func(g ctx) dim {
@@ -130,9 +132,16 @@ func (c *client) file(g ctx, j int) dim {
 				})
 			})
 		}))
+	if g.Enabled() {
+		defer clip.Rect{Max: row.Size}.Push(g.Ops).Pop()
+		pass := pointer.PassOp{}.Push(g.Ops)
+		event.Op(g.Ops, &item.context)
+		pass.Pop()
+	}
+	return row
 }
 func (c *client) diff(g ctx) dim {
-	if c.split && c.view != git.History && c.state.Selected != "" {
+	if c.split && (c.state.Selected != "" || c.view == git.History && c.revisions.data.file != "") {
 		return c.sideBySide(g)
 	}
 	return material.List(c.theme, &c.lists[1]).Layout(g, len(c.lines), func(g ctx, j int) dim {
@@ -187,15 +196,31 @@ func (c *client) draw(g ctx) {
 		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
 			layout.Flexed(1, func(g ctx) dim {
 
-				if c.view == git.History {
-					return c.box(c.diff)(g)
+				if c.view == git.History || c.view == git.Stashes {
+					return c.revisionPanel(g)
 				}
 				return horizontal.Layout(g, layout.Flexed(.32, c.sidebar), layout.Flexed(.68, c.box(func(g ctx) dim {
 					return vertical.Layout(g, layout.Rigid(c.diffHeader), layout.Flexed(1, c.diff))
 				})))
 			}))
 	})(g)
+	if c.publish.open {
+		c.drawPublish(g)
+	}
+	if c.library.open {
+		c.drawRepositories(g)
+	}
 	if c.browser.open {
 		c.branchMenu(g)
+	}
+	if !c.busy && !c.library.open && !c.browser.open && len(c.items) > 0 {
+		if c.fileMenu.open {
+			c.drawFileMenu(g)
+		}
+		area := clip.Rect{Max: g.Constraints.Max}.Push(g.Ops)
+		pass := pointer.PassOp{}.Push(g.Ops)
+		event.Op(g.Ops, &c.fileMenu.pointer)
+		pass.Pop()
+		area.Pop()
 	}
 }

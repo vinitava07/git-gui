@@ -59,7 +59,7 @@ func TestThemePreference(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("AppData", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if len(themePath()) < len(dir) || themePath()[:len(dir)] != dir {
+	if len(settingsPath()) < len(dir) || settingsPath()[:len(dir)] != dir {
 		t.Fatal("expected isolated configuration")
 	}
 	c := client{theme: material.NewTheme()}
@@ -69,12 +69,12 @@ func TestThemePreference(t *testing.T) {
 		t.Fatal("theme button did not toggle")
 	}
 	var reopened client
-	reopened.readTheme()
+	reopened.readSettings()
 	if !reopened.light {
 		t.Fatal("light theme not restored")
 	}
 	reopened.toggleTheme()
-	c.readTheme()
+	c.readSettings()
 	if c.light {
 		t.Fatal("dark theme not restored")
 	}

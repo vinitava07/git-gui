@@ -1,9 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
-
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"golang.org/x/exp/shiny/materialdesign/icons"
@@ -29,28 +26,11 @@ var lightPalette = palette{
 var sun = symbol(icons.ImageWBSunny)
 var moon = symbol(icons.ImageBrightness3)
 
-func themePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "Ramo", "theme")
-}
-func (c *client) readTheme() {
-	data, _ := os.ReadFile(themePath())
-	c.light = string(data) == "light"
-}
 func (c *client) toggleTheme() {
 	c.light = !c.light
-	mode := "dark"
-	if c.light {
-		mode = "light"
-	}
-	path := themePath()
-	if path == "" || os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte(mode), 0600) != nil {
-		c.notice = "Could not save theme preference"
-	}
+	c.saveSettings()
 }
+
 func (c *client) themeButton(g ctx) dim {
 	icon, label := sun, "Switch to light mode"
 	if c.light {

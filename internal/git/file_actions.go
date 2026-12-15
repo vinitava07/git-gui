@@ -1,0 +1,66 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func fileStatus(ctx context.Context, root, path string) (string, error) {
+	out, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", path)
+	if err != nil {
+		return "", err
+	}
+	entry, remaining, _ := strings.Cut(out, "\x00")
+	if len(entry) < 4 || entry[3:] != path || remaining != "" {
+		return "", fmt.Errorf("The selected file is no longer changed. Refresh and try again.")
+	}
+	code := entry[:2]
+	switch code {
+	case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
+		return "", fmt.Errorf("Resolve the file's Git conflict first.")
+	}
+	return code, nil
+}
+
+func StashFile(ctx context.Context, root, path string) error {
+	if _, err := fileStatus(ctx, root, path); err != nil {
+		return err
+	}
+	_, err := run(ctx, root, "stash", "push", "--include-untracked", "--message", "Ramo: "+path, "--", path)
+	return err
+}
+
+func DiscardFile(ctx context.Context, root string, file File) error {
+	path := file.Path
+	code, err := fileStatus(ctx, root, path)
+	if err != nil {
+		return err
+	}
+	if code != file.Code {
+		return fmt.Errorf("The file status changed. Refresh and try again.")
+	}
+	if code == "??" {
+		tree, err := os.OpenRoot(root)
+		if err != nil {
+			return err
+		}
+		defer tree.Close()
+		local := filepath.FromSlash(path)
+		info, err := tree.Lstat(local)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return fmt.Errorf("The selected file is now a directory.")
+		}
+		return tree.Remove(local)
+	}
+	if code[1] == ' ' {
+		return fmt.Errorf("The file has no unstaged changes.")
+	}
+	_, err = run(ctx, root, "restore", "--worktree", "--", path)
+	return err
+}

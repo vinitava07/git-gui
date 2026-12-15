@@ -12,6 +12,7 @@ import (
 	"ramo/internal/git"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExplorerSelection(t *testing.T) {
@@ -46,7 +47,7 @@ func TestRowClicks(t *testing.T) {
 	var router input.Router
 	var ops op.Ops
 	c := client{theme: material.NewTheme(), items: make([]fileRow, 3)}
-	c.state.Files = []git.File{{Path: "a"}, {Path: "b"}, {Path: "c"}}
+	c.state.Files = []git.File{{Path: "a", Code: " M"}, {Path: "b", Code: " M"}, {Path: "c", Code: " M"}}
 	c.previews = make(chan preview, 8)
 	c.state.Root = t.TempDir()
 	defer c.stopPreview()
@@ -58,9 +59,11 @@ func TestRowClicks(t *testing.T) {
 		router.Frame(&ops)
 	}
 	frame()
+	var clickTime time.Duration
 	click := func(x, y float32, mods key.Modifiers, want string) {
 		t.Helper()
-		p := pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Source: pointer.Mouse, Position: f32.Pt(x, y), Modifiers: mods}
+		clickTime += time.Second
+		p := pointer.Event{Time: clickTime, Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Source: pointer.Mouse, Position: f32.Pt(x, y), Modifiers: mods}
 		router.Queue(p)
 		p.Kind = pointer.Release
 		p.Buttons = 0
@@ -77,6 +80,42 @@ func TestRowClicks(t *testing.T) {
 	click(90, 95, key.ModCtrl, "ac")
 	click(16, 19, key.ModShift, "abc")
 	click(90, 95, 0, "c")
+	right := pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonSecondary, Source: pointer.Mouse, Position: f32.Pt(90, 57)}
+	router.Queue(right)
+	right.Kind = pointer.Release
+	right.Buttons = 0
+	router.Queue(right)
+	frame()
+	if !c.fileMenu.open || c.fileMenu.file.Path != "b" || c.state.Selected != "c" {
+		t.Fatal("right click did not target the clicked file")
+	}
+	c.fileMenu.discard.Click()
+	frame()
+	if !c.fileMenu.confirm || c.busy {
+		t.Fatal("discard did not request confirmation")
+	}
+	c.fileMenu.cancel.Click()
+	frame()
+	if c.fileMenu.open {
+		t.Fatal("discard menu did not close")
+	}
+	c.results = make(chan result, 1)
+	for i := range 2 {
+		p := pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonPrimary, Source: pointer.Mouse, Position: f32.Pt(90, 95), Time: clickTime + time.Second + time.Duration(i)*100*time.Millisecond}
+		router.Queue(p)
+		p.Kind = pointer.Release
+		p.Buttons = 0
+		router.Queue(p)
+		frame()
+	}
+	select {
+	case r := <-c.results:
+		if r.action != openFile || r.err == nil {
+			t.Fatal("double-click did not attempt to open the missing file")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no file-open result")
+	}
 }
 
 func TestSelectionTools(t *testing.T) {

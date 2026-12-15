@@ -39,6 +39,7 @@ var (
 		symbol(icons.FileFolderOpen), symbol(icons.NavigationRefresh),
 		symbol(icons.ActionCompareArrows), symbol(icons.ActionDoneAll), symbol(icons.ActionHistory),
 		symbol(icons.ContentAdd), symbol(icons.ActionDone), symbol(icons.ActionViewWeek), branchIcon,
+		nil, nil, symbol(icons.NavigationRefresh), symbol(icons.FileFileDownload), symbol(icons.FileFileUpload), symbol(icons.ActionHistory),
 	}
 )
 
@@ -86,14 +87,14 @@ func (c *client) button(i int, s string) layout.FlexChild {
 	return layout.Rigid(func(g ctx) dim {
 		icon := buttonIcons[i]
 		bg, fg, edge := uint32(c.colors.canvas), uint32(c.colors.ink), uint32(c.colors.border)
-		tab := i >= 2 && i <= 4
+		tab := i >= 2 && i <= 4 || i == stashes
 		full := i == toggle || i == commit
 		gap := unit.Dp(8)
 		if tab {
 			bg, fg, edge = c.colors.canvas, c.colors.muted, 0
 			gap = 2
 		}
-		if i == int(c.view)+2 || (c.browser.open && i == branches) {
+		if (i == 0 && c.library.open) || (c.view != git.Stashes && i == int(c.view)+2) || (c.view == git.Stashes && i == stashes) || (c.browser.open && i == branches) {
 			bg, fg = c.colors.selected, c.colors.ink
 		}
 		if i == changeLayout && c.split {
@@ -111,7 +112,7 @@ func (c *client) button(i int, s string) layout.FlexChild {
 				icon = minusIcon
 			}
 		}
-		disabled := (i == branches && c.state.Root == "") || (i == commit && !c.canCommit()) || (i == toggle && len(c.marks.checked) == 0)
+		disabled := (i == pushRemote && (c.remote.Branch == "" || len(c.remote.Remotes) == 0)) || (i == stashes && c.state.Root == "") || ((i == fetchRemote || i == pullRemote) && c.state.Root == "") || (i == branches && c.state.Root == "") || (i == commit && !c.canCommit()) || (i == toggle && len(c.marks.checked) == 0)
 		if disabled {
 			g = g.Disabled()
 			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border
@@ -130,9 +131,9 @@ func (c *client) button(i int, s string) layout.FlexChild {
 					if tab {
 						parts = []layout.FlexChild{layout.Rigid(c.title(s, 13, fg))}
 					}
-					if i == branches {
+					if i == branches || i == 0 {
 						arrow := downIcon
-						if c.browser.open {
+						if (i == branches && c.browser.open) || (i == 0 && c.library.open) {
 							arrow = upIcon
 						}
 						parts = append(parts, layout.Rigid(func(g ctx) dim { return layout.Inset{Left: 7}.Layout(g, glyph(arrow, 17, fg)) }))
@@ -152,7 +153,7 @@ func (c *client) top(g ctx) dim {
 					layout.Rigid(c.title(filepath.Base(c.dir), 15, c.colors.ink)),
 					layout.Rigid(c.label(c.dir, 12, c.colors.muted)))
 			}),
-			c.button(0, "Open repository"), c.button(1, "Refresh"), layout.Rigid(c.themeButton))
+			c.button(0, "Repositories"), c.button(1, "Refresh"), c.button(fetchRemote, "Fetch"), c.button(pullRemote, "Pull"), c.button(pushRemote, c.pushLabel()), layout.Rigid(c.themeButton))
 	})
 }
 func (c *client) tabs(g ctx) dim {
@@ -163,7 +164,7 @@ func (c *client) tabs(g ctx) dim {
 	}
 	return layout.Inset{Bottom: 7, Right: 8}.Layout(g, func(g ctx) dim {
 		return horizontal.Layout(g, c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)),
-			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(4, "History"),
+			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(4, "History"), c.button(stashes, "Stashes"),
 			layout.Flexed(1, padding(12, 0, c.label(notice, 13, c.colors.ink))),
 			c.button(branches, c.branchTitle()))
 	})

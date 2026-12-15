@@ -1,0 +1,143 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+	"ramo/internal/git"
+)
+
+type branchEdit struct {
+	kind, target, name string
+	remote             bool
+}
+
+func (e branchEdit) run(ctx context.Context, root string) error {
+	switch e.kind {
+	case "Switch":
+		return git.SwitchBranch(ctx, root, git.Branch{Name: e.target, Remote: e.remote})
+	case "Create":
+		return git.CreateBranch(ctx, root, e.name)
+	case "Rename":
+		return git.RenameBranch(ctx, root, e.target, e.name)
+	case "Delete":
+		return git.DeleteBranch(ctx, root, e.target)
+	default:
+		return fmt.Errorf("Unknown branch action %q", e.kind)
+	}
+}
+
+type branchForm struct {
+	kind, target, err string
+	name              widget.Editor
+	confirm, cancel   widget.Clickable
+	focus             bool
+}
+
+func (f *branchForm) reset() { *f = branchForm{} }
+
+func (f *branchForm) start(kind, target string) {
+	f.reset()
+	f.kind, f.target = kind, target
+	f.name.SingleLine = true
+	f.name.Submit = true
+	f.name.SetText(target)
+	f.focus = kind != "Delete"
+}
+
+func (f *branchForm) ready() bool {
+	name := strings.TrimSpace(f.name.Text())
+	return f.kind == "Delete" || name != "" && name != f.target
+}
+
+func (c *client) updateBranchForm(g ctx) {
+	f := &c.browser.form
+	if f.cancel.Clicked(g) {
+		f.reset()
+		return
+	}
+	submit := f.confirm.Clicked(g)
+	if f.kind != "Delete" {
+		for {
+			event, ok := f.name.Update(g)
+			if !ok {
+				break
+			}
+			if _, ok := event.(widget.SubmitEvent); ok {
+				submit = true
+			}
+		}
+	}
+	if submit && f.ready() {
+		f.err = ""
+		c.runAction(c.state.Selected, reload, branchEdit{kind: f.kind, target: f.target, name: strings.TrimSpace(f.name.Text())})
+	}
+}
+
+func (c *client) branchButton(button *widget.Clickable, title string, enabled bool) layout.Widget {
+	return func(g ctx) dim {
+		bg, fg := c.colors.canvas, c.colors.ink
+		if !enabled {
+			g = g.Disabled()
+			fg = c.colors.muted
+		}
+		if enabled && button.Hovered() {
+			bg = c.colors.selected
+		}
+		return padding(3, 3, func(g ctx) dim {
+			return button.Layout(g, surface(bg, c.colors.border, 4, padding(8, 5, c.label(title, 13, fg))))
+		})(g)
+	}
+}
+
+func (c *client) branchContents(g ctx) dim {
+	f := &c.browser.form
+	if f.kind == "" {
+		return vertical.Layout(g,
+			layout.Rigid(c.newBranchButton),
+			layout.Rigid(c.branchList))
+	}
+	message := "Create a branch from HEAD."
+	if f.kind == "Rename" {
+		message = "Rename " + f.target
+	}
+	if f.kind == "Delete" {
+		message = "Delete " + f.target + "?"
+	}
+	return padding(5, 5, func(g ctx) dim {
+		return vertical.Layout(g,
+			layout.Rigid(padding(4, 6, c.title(message, 15, c.colors.ink))),
+			layout.Rigid(func(g ctx) dim {
+				if f.kind == "Delete" {
+					return c.label("Git will reject deletion of an unmerged branch.", 13, c.colors.muted)(g)
+				}
+				if f.focus {
+					g.Execute(key.FocusCmd{Tag: &f.name})
+					f.focus = false
+				}
+				editor := material.Editor(c.theme, &f.name, "Branch name")
+				editor.HintColor = rgb(c.colors.muted)
+				g.Constraints.Min.X = g.Constraints.Max.X
+				return surface(c.colors.canvas, c.colors.border, 4, padding(9, 7, editor.Layout))(g)
+			}),
+			layout.Rigid(func(g ctx) dim {
+				if f.err == "" {
+					return dim{}
+				}
+				message := material.Label(c.theme, 13, f.err)
+				message.MaxLines = 6
+				message.Color = rgb(c.colors.removed)
+				return padding(4, 6, message.Layout)(g)
+			}),
+			layout.Rigid(func(g ctx) dim {
+				return horizontal.Layout(g,
+					layout.Rigid(c.branchButton(&f.confirm, f.kind, f.ready())),
+					layout.Rigid(c.branchButton(&f.cancel, "Cancel", true)))
+			}))
+	})(g)
+}

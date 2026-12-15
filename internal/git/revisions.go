@@ -1,0 +1,70 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+type Revision struct{ ID, Ref, Subject string }
+
+func Revisions(ctx context.Context, root string, view View) ([]Revision, error) {
+	args := []string{"log", "-60", "--format=%H%x00%h%x00%s"}
+	if view == Stashes {
+		args = []string{"stash", "list", "--format=%H%x00%gd%x00%s"}
+	}
+	out, err := run(ctx, root, args...)
+	if err != nil {
+		return nil, err
+	}
+	var records []Revision
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.SplitN(line, "\x00", 3)
+		if len(fields) == 3 {
+			records = append(records, Revision{fields[0], fields[1], fields[2]})
+		}
+	}
+	return records, nil
+}
+
+func RevisionFiles(ctx context.Context, root, id string) ([]File, error) {
+	out, err := run(ctx, root, "diff-tree", "--root", "--no-commit-id", "--first-parent", "-m", "-r", "--no-renames", "--name-status", "-z", id, "--")
+	if err != nil {
+		return nil, err
+	}
+	records := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if out == "" {
+		return nil, nil
+	}
+	if len(records)%2 != 0 || strings.Contains(out, "[Preview limited to") {
+		return nil, fmt.Errorf("Too many changed files to display.")
+	}
+	files := make([]File, 0, len(records)/2)
+	for i := 0; i < len(records); i += 2 {
+		files = append(files, File{Code: records[i], Path: records[i+1]})
+	}
+	return files, nil
+}
+
+func RevisionDiff(ctx context.Context, root, id, path string) (string, error) {
+	out, err := run(ctx, root, "diff-tree", "--root", "--no-commit-id", "--first-parent", "-m", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", id, "--", path)
+	return out, err
+}
+
+func UseStash(ctx context.Context, root, action string, stash Revision) error {
+	switch action {
+	case "apply", "pop", "drop":
+	default:
+		return fmt.Errorf("Unknown stash action")
+	}
+	// Resolve the current selector again in case an external Git command changed the list.
+	id, err := run(ctx, root, "rev-parse", "--verify", stash.Ref)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) != stash.ID {
+		return fmt.Errorf("The stash list changed. Select the stash again.")
+	}
+	_, err = run(ctx, root, "stash", action, "--", stash.Ref)
+	return err
+}

@@ -36,7 +36,7 @@ func (c *client) setLines(text string) {
 	c.pairs = nil
 	c.numbers = nil
 	c.added, c.removed = 0, 0
-	if c.view == git.History || len(c.lines) == 0 || !strings.HasPrefix(c.lines[0], "diff --git ") {
+	if len(c.lines) == 0 || !strings.HasPrefix(c.lines[0], "diff --git ") {
 		return
 	}
 	// The filename is already shown in the toolbar. Keep mode and binary messages.
@@ -156,6 +156,9 @@ func (c *client) sideBySide(g ctx) dim {
 		c.pairs = pairLines(c.lines)
 	}
 	before, after := "Index", "Working tree"
+	if c.view == git.History {
+		before, after = "Parent", "Commit"
+	}
 	if c.view == git.Staged {
 		before, after = "HEAD", "Index"
 	}
