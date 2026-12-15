@@ -10,7 +10,12 @@ import (
 	"ramo/internal/git"
 )
 
-type branchRow struct{ tag byte }
+type branchRow struct{ selectBranch widget.Clickable }
+
+func (c *client) selectBranch(target git.Branch) {
+	c.browser.close()
+	c.runAction("", reload, branchEdit{kind: "Switch", target: target.Name, remote: target.Remote})
+}
 
 type branchActions struct {
 	open                              bool
@@ -36,9 +41,7 @@ func (c *client) updateBranchActions(g ctx) {
 	if menu.open {
 		switch {
 		case menu.checkout.Clicked(g) && !menu.target.Current:
-			target := menu.target
-			b.close()
-			c.runAction("", reload, branchEdit{kind: "Switch", target: target.Name, remote: target.Remote})
+			c.selectBranch(menu.target)
 			return
 		case menu.rename.Clicked(g) && !menu.target.Remote:
 			b.form.start("Rename", menu.target.Name)
@@ -54,6 +57,10 @@ func (c *client) updateBranchActions(g ctx) {
 		return
 	}
 	for i := range b.rows {
+		if b.rows[i].selectBranch.Clicked(g) && !b.refs[i].Current {
+			c.selectBranch(b.refs[i])
+			return
+		}
 		for {
 			raw, ok := g.Event(pointer.Filter{Target: &b.rows[i], Kinds: pointer.Press})
 			if !ok {

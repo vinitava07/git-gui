@@ -12,18 +12,19 @@ import (
 type tabData struct {
 	snapshot  git.Snapshot
 	revisions revisionData
+	modules   moduleData
 }
 type tabResult struct {
 	generation int
 	data       tabData
 }
 type tabCache struct {
-	entries [git.Committed + 1]*tabData
+	entries [git.SubmoduleView + 1]*tabData
 	results chan tabResult
 }
 
 func (t *tabCache) clear() {
-	t.entries = [git.Committed + 1]*tabData{}
+	t.entries = [git.SubmoduleView + 1]*tabData{}
 }
 
 func readTab(ctx context.Context, status git.Snapshot, view git.View, path string, previous git.Revision, file string) tabData {
@@ -32,6 +33,8 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path strin
 		return data
 	}
 	switch view {
+	case git.SubmoduleView:
+		data.modules.entries, data.modules.err = git.Submodules(ctx, status.Root)
 	case git.History, git.Stashes, git.Committed:
 		if view == git.Stashes || !status.Initial {
 			data.revisions = readRevisions(ctx, status.Root, view, previous, file)
@@ -63,6 +66,7 @@ func (c *client) applyTab(data tabData) {
 	c.lists[1].Axis = layout.Vertical
 	c.lists[1].Position = layout.Position{}
 	c.revisions.populate(data.revisions)
+	c.modules.populate(data.modules)
 	text := c.state.Preview
 	if c.state.Error != "" {
 		text = c.state.Error
@@ -85,6 +89,7 @@ func (c *client) switchTab(view git.View) {
 	c.marks = marks{}
 	c.lists[0].Position = layout.Position{}
 	c.revisions = revisionView{}
+	c.modules = moduleView{}
 	if cached := c.tabCache.entries[view]; cached != nil {
 		c.applyTab(*cached)
 		return
@@ -100,6 +105,8 @@ func (c *client) switchTab(view git.View) {
 			return
 		}
 		c.setLines("Loading diff…")
+	} else if view == git.SubmoduleView {
+		c.modules.loading = true
 	} else {
 		c.revisions.data.loading = true
 	}

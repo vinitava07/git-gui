@@ -82,6 +82,9 @@ type preview struct {
 
 func (c *client) stopPreview() {
 	c.generation++
+	if c.refresh.cancel != nil {
+		c.refresh.cancel()
+	}
 	if c.cancel != nil {
 		c.cancel()
 	}

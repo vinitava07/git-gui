@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 
 	"gioui.org/io/event"
@@ -18,22 +20,38 @@ import (
 )
 
 type branchBrowser struct {
-	open    bool
-	y       int
-	outside widget.Clickable
-	list    widget.List
-	panel   widget.Clickable
-	refs    []git.Branch
-	local   int
-	form    branchForm
-	create  widget.Clickable
-	rows    []branchRow
-	actions branchActions
-	err     error
+	open         bool
+	y            int
+	outside      widget.Clickable
+	list         widget.List
+	panel        widget.Clickable
+	refs         []git.Branch
+	local        int
+	form         branchForm
+	switchPrompt branchSwitchPrompt
+	create       widget.Clickable
+	rows         []branchRow
+	actions      branchActions
+	err          error
 }
 
 func (b *branchBrowser) populate(refs []git.Branch, err error) {
-	b.refs, b.err = refs, err
+	b.refs, b.err = slices.Clone(refs), err
+	slices.SortStableFunc(b.refs, func(a, b git.Branch) int {
+		if a.Remote != b.Remote {
+			if a.Remote {
+				return 1
+			}
+			return -1
+		}
+		if a.Default != b.Default {
+			if a.Default {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
 	b.actions.open = false
 	b.rows = make([]branchRow, len(refs))
 	b.list.Axis = layout.Vertical
@@ -50,6 +68,7 @@ func (b *branchBrowser) close() {
 	b.open = false
 	b.actions.open = false
 	b.form.reset()
+	b.switchPrompt = branchSwitchPrompt{}
 }
 
 func (c *client) updateMenu(g ctx) bool {
@@ -73,6 +92,10 @@ func (c *client) updateMenu(g ctx) bool {
 	}
 	if b.form.kind != "" {
 		c.updateBranchForm(g)
+		return true
+	}
+	if b.switchPrompt.edit.kind != "" {
+		c.updateBranchSwitchPrompt(g)
 		return true
 	}
 	if b.create.Clicked(g) && !c.state.Initial {
@@ -157,16 +180,26 @@ func (c *client) branchList(g ctx) dim {
 				bg, fg, icon = c.colors.selected, c.colors.ink, buttonIcons[commit]
 			}
 			g.Constraints.Min.X = g.Constraints.Max.X
-			row := surface(bg, 0, 6, padding(9, 9, func(g ctx) dim {
+			row := b.rows[i].selectBranch.Layout(g, surface(bg, 0, 6, padding(9, 9, func(g ctx) dim {
 				return horizontal.Layout(g, layout.Rigid(glyph(icon, 16, fg)), layout.Flexed(1, padding(9, 0, func(g ctx) dim {
+					if ref.Default {
+						return c.title(ref.Name, 14, fg)(g)
+					}
 					name := material.Label(c.theme, 14, ref.Name)
 					name.Color = rgb(fg)
 					return name.Layout(g)
-				})), layout.Rigid(c.label(ref.Hash, 12, c.colors.muted)))
-			}))(g)
+				})), layout.Rigid(func(g ctx) dim {
+					if !ref.Default {
+						return dim{}
+					}
+					return layout.Inset{Right: 8}.Layout(g, surface(c.colors.addBG, 0, 4, padding(6, 3, c.title("Default", 12, c.colors.added))))
+				}), layout.Rigid(c.label(ref.Hash, 12, c.colors.muted)))
+			})))
 			if g.Enabled() {
 				defer clip.Rect{Max: row.Size}.Push(g.Ops).Pop()
+				pass := pointer.PassOp{}.Push(g.Ops)
 				event.Op(g.Ops, &b.rows[i])
+				pass.Pop()
 			}
 			return row
 		}))

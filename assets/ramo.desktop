@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ramo
+Comment=Git desktop client
+Exec=ramo
+Icon=ramo
+Terminal=false
+Categories=Development;RevisionControl;
+StartupWMClass=ramo

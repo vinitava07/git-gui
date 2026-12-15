@@ -15,12 +15,11 @@ import (
 type branchEdit struct {
 	kind, target, name string
 	remote             bool
+	switchMode         git.BranchSwitchMode
 }
 
 func (e branchEdit) run(ctx context.Context, root string) error {
 	switch e.kind {
-	case "Switch":
-		return git.SwitchBranch(ctx, root, git.Branch{Name: e.target, Remote: e.remote})
 	case "Create":
 		return git.CreateBranch(ctx, root, e.name)
 	case "Rename":
@@ -96,6 +95,9 @@ func (c *client) branchButton(button *widget.Clickable, title string, enabled bo
 }
 
 func (c *client) branchContents(g ctx) dim {
+	if c.browser.switchPrompt.edit.kind != "" {
+		return c.branchSwitchContents(g)
+	}
 	f := &c.browser.form
 	if f.kind == "" {
 		return vertical.Layout(g,

@@ -41,7 +41,7 @@ var (
 		symbol(icons.ActionCompareArrows), symbol(icons.ActionDoneAll), symbol(icons.ActionHistory),
 		symbol(icons.ContentAdd), symbol(icons.ActionDone), symbol(icons.ActionViewWeek), branchIcon,
 		nil, nil, symbol(icons.NavigationRefresh), symbol(icons.FileFileDownload), symbol(icons.FileFileUpload), symbol(icons.ActionHistory),
-		symbol(icons.ActionHistory),
+		symbol(icons.ActionHistory), branchIcon,
 	}
 )
 
@@ -89,14 +89,14 @@ func (c *client) button(i int, s string) layout.FlexChild {
 	return layout.Rigid(func(g ctx) dim {
 		icon := buttonIcons[i]
 		bg, fg, edge := uint32(c.colors.canvas), uint32(c.colors.ink), uint32(c.colors.border)
-		tab := i >= 2 && i <= 4 || i == stashes || i == committed
+		tab := i >= 2 && i <= 4 || i == stashes || i == committed || i == submodules
 		full := i == toggle || i == commit
 		gap := unit.Dp(8)
 		if tab {
 			bg, fg, edge = c.colors.canvas, c.colors.muted, 0
 			gap = 2
 		}
-		if (i == 0 && c.library.open) || (c.view <= git.History && i == int(c.view)+2) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.browser.open && i == branches) {
+		if (i == 0 && c.library.open) || (c.view <= git.History && i == int(c.view)+2) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
 			bg, fg = c.colors.selected, c.colors.ink
 		}
 		if i == changeLayout && c.split {
@@ -174,7 +174,7 @@ func (c *client) tabs(g ctx) dim {
 	s := c.state
 	return layout.Inset{Bottom: 7, Right: 8}.Layout(g, func(g ctx) dim {
 		return horizontal.Layout(g, c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)),
-			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(4, "History"), c.button(committed, "Committed"), c.button(stashes, "Stashes"),
+			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(submodules, "Submodules"), c.button(4, "History"), c.button(committed, "Committed"), c.button(stashes, "Stashes"),
 			layout.Flexed(1, func(g ctx) dim { return dim{Size: image.Pt(g.Constraints.Max.X, 0)} }),
 			c.button(branches, c.branchTitle()))
 	})

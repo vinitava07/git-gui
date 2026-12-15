@@ -18,6 +18,7 @@ const (
 	History
 	Stashes
 	Committed
+	SubmoduleView
 )
 
 const limit = 512 * 1024
@@ -64,7 +65,7 @@ func runInput(ctx context.Context, dir, input string, args ...string) (string, e
 		if args[0] == "for-each-ref" {
 			return "", fmt.Errorf("Branch list exceeds 512 KiB.")
 		}
-		if args[0] == "status" {
+		if args[0] == "status" || args[0] == "ls-files" {
 			return "", fmt.Errorf("Too many changes to display safely.")
 		}
 		s = s[:limit] + "\n[Preview limited to 512 KiB]"

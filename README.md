@@ -19,7 +19,9 @@ Choose **Clone…**, enter an HTTP, HTTPS, or SSH Git URL, then choose a parent 
 2. Toggle the **Select all** checkbox to change the entire list without staging files. Use checkboxes or **Ctrl+click** to toggle individual files. **Shift+click** selects a range in either direction. **Ctrl+Shift+click** adds a range to the selection.
 3. Click **Stage selected** to stage all edits in the checked files. Review **Staged** and use **Unstage selected** to remove selected files from the index while keeping the working copy.
 4. Enter a summary and click **Commit staged**. This creates a local commit containing everything currently staged, including files staged outside Ramo.
-5. Open **History** and select a commit and file to see its diff against the first parent. The first commit is compared with an empty tree. Use **Refresh** after external changes.
+5. Open **History** and select a commit and file to see its diff against the first parent. The first commit is compared with an empty tree.
+
+Ramo checks for external edits about every three seconds while a repository is open. **Changes** and **Staged** update automatically, including the selected diff. Checked files that are still in the list and your commit draft are preserved. Staging and committing remain explicit actions.
 
 Double-click a file to open its working copy in the system's default app. Right-click a file to **Stash changes** or **Discard changes**. Stash saves that file's changes in the repository's Git stash. Discard asks for confirmation and restores a tracked file from the index, keeping its staged version. Discarding an untracked file deletes it.
 
@@ -30,7 +32,6 @@ Local Git operations run in the background with a 30-second timeout. Each previe
 Committing runs the repository's normal Git hooks.
 
 ## Committed
-
 Open **Committed** to inspect commits on the current branch that are absent from locally known remote-tracking branches. Select a commit and a file to view its diff. **Fetch** updates what Ramo knows about the remote.
 
 Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks for confirmation, moves the branch back one commit, and opens **Staged**. Existing staged and unstaged edits are preserved. Review or unstage individual files, then edit the commit summary and commit again. The previous tip is recorded in `ORIG_HEAD`.
@@ -39,13 +40,21 @@ Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks f
 
 Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. Ramo also fetches automatically after switching branches in a repository with a configured remote. **Pull** updates the checked-out branch from its configured upstream when Git can fast-forward. If the histories diverge, Ramo displays Git's error. Both actions use your existing Git credentials and refresh the repository view when finished.
 
+## Submodules
+
+Open **Submodules** to see each submodule's initialization state and the commit recorded in the parent repository's index. **Initialize** and **Update** check out the recorded commit and initialize nested submodules. **Sync URL** copies URLs from `.gitmodules` into local Git configuration. **Open** switches Ramo to the initialized submodule repository.
+
+**Add submodule** accepts an HTTP, HTTPS, or SSH URL and an optional path. Git stages the new submodule and `.gitmodules` changes in the parent repository. **Remove** asks for confirmation before staging removal and refuses to remove a checkout containing local changes, untracked files, or ignored files. Review staged changes in the parent repository before committing.
+
+Use **Clean local changes…** to discard staged and unstaged edits and delete untracked files inside an initialized submodule after confirmation. Cleanup keeps the current commit, ignored untracked files, and nested checkouts.
+
 Use **Push** to send the current branch to its configured upstream. For a branch without an upstream, choose **Publish…** and select a remote. Publishing sets the same-named remote branch as the upstream. Both operations use normal Git push checks.
 
 ## Branches
 
-Click **Branches** to see local and remote-tracking branches above the current view. A check marks the current branch. Click outside the menu or press Escape to dismiss the menu. **Refresh** reloads local references without contacting a server.
+Click **Branches** to see local and remote-tracking branches above the current view. A check marks the current branch. The **Default** badge uses the default branch recorded in Git's local remote refs. Click outside the menu or press Escape to dismiss the menu. **Refresh** reloads local references without contacting a server.
 
-Use **New branch** to create a local branch at HEAD. Right-click a branch and choose **Switch to branch**. Switching to a remote-tracking branch creates a local tracking branch. Local branches also offer **Rename** and **Delete**. Deletion requires confirmation and uses Git's default merge and worktree checks. The app keeps the current checkout when creating a branch.
+Use **New branch** to create a local branch at HEAD. Click a branch to switch to it, or right-click for more actions. If there are local changes, choose **Move changes** to carry them over when Git allows it, **Stash and switch** to save them first, or **Cancel**. Remote-tracking branches use an existing local tracking branch when available or create one. Local branches also offer **Rename** and **Delete**. Deletion requires confirmation and uses Git's default merge and worktree checks.
 
 ## Stashes
 
@@ -69,6 +78,14 @@ Keep CGO enabled on Linux.
 ```sh
 go build -trimpath -ldflags="-s -w" -o build/ramo ./cmd/ramo
 ./build/ramo
+```
+
+To install the launcher icon for your user, make sure `~/.local/bin` is on your PATH and run:
+
+```sh
+install -Dm755 build/ramo ~/.local/bin/ramo
+install -Dm644 assets/ramo.desktop ~/.local/share/applications/ramo.desktop
+install -Dm644 assets/ramo.png ~/.local/share/icons/hicolor/256x256/apps/ramo.png
 ```
 
 ## Checks

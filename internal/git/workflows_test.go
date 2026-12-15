@@ -2,11 +2,66 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestSwitchBranchWithLocalChanges(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	must := func(args ...string) string {
+		t.Helper()
+		out, err := run(ctx, dir, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	write := func(name, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("init", "-b", "main")
+	must("config", "user.name", "Test")
+	must("config", "user.email", "test@example.invalid")
+	must("config", "commit.gpgsign", "false")
+	write("tracked.txt", "base")
+	must("add", "tracked.txt")
+	must("commit", "-m", "Base")
+	must("branch", "topic")
+	write("tracked.txt", "staged")
+	must("add", "tracked.txt")
+	write("tracked.txt", "unstaged")
+	write("draft.txt", "untracked")
+	topic := Branch{Name: "topic"}
+	before := must("status", "--porcelain")
+	if _, err := SwitchBranchWithChanges(ctx, dir, topic, CheckBranchChanges); !errors.Is(err, ErrBranchHasChanges) {
+		t.Fatalf("expected a choice before switching, got %v", err)
+	}
+	if must("branch", "--show-current") != "main" || must("status", "--porcelain") != before {
+		t.Fatal("asking for a choice changed the checkout")
+	}
+	if stashed, err := SwitchBranchWithChanges(ctx, dir, topic, MoveBranchChanges); err != nil || stashed {
+		t.Fatalf("move failed: stashed=%t err=%v", stashed, err)
+	}
+	if must("branch", "--show-current") != "topic" || must("status", "--porcelain") != before {
+		t.Fatal("move lost local changes")
+	}
+	if stashed, err := SwitchBranchWithChanges(ctx, dir, Branch{Name: "main"}, StashBranchChanges); err != nil || !stashed {
+		t.Fatalf("stash and switch failed: stashed=%t err=%v", stashed, err)
+	}
+	if must("branch", "--show-current") != "main" || must("status", "--porcelain") != "" {
+		t.Fatal("stash and switch should leave a clean checkout on main")
+	}
+	if !strings.Contains(must("stash", "list"), "Ramo: before switching to main") ||
+		must("show", "stash@{0}^3:draft.txt") != "untracked" {
+		t.Fatal("stash did not retain the untracked draft")
+	}
+}
 
 func TestPublishSwitchHistoryAndStashes(t *testing.T) {
 	ctx := context.Background()

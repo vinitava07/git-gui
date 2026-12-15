@@ -20,9 +20,12 @@ type result struct {
 	uncommitMessage string
 	view            git.View
 	uncommitted     bool
+	branchStashed   bool
 	status          git.Snapshot
 	remote          git.RemoteInfo
 	revisions       revisionData
+	modules         moduleData
+	moduleEdit      moduleEdit
 	branches        []git.Branch
 	branchErr       error
 	action          int
@@ -47,10 +50,11 @@ type client struct {
 	theme             *material.Theme
 	dir               string
 	view              git.View
-	buttons           [16]widget.Clickable
+	buttons           [17]widget.Clickable
 	remote            git.RemoteInfo
 	publish           publishMenu
 	revisions         revisionView
+	modules           moduleView
 	browser           branchBrowser
 	split             bool
 	pairs             []diffPair
@@ -69,6 +73,7 @@ type client struct {
 	state             git.Snapshot
 	status            git.Snapshot
 	tabCache          tabCache
+	refresh           autoRefresh
 	lines             []string
 	notice            string
 	dismissNotice     widget.Clickable
@@ -82,27 +87,29 @@ type client struct {
 }
 
 const (
-	changeTheme      = 10
-	fetchRemote      = 11
-	pushRemote       = 13
-	stashes          = 14
-	committed        = 15
-	uncommit         = -9
-	fetchAfterSwitch = -10
-	publishRemote    = -5
-	stashApply       = -6
-	stashPop         = -7
-	stashDrop        = -8
-	pullRemote       = 12
-	changeLayout     = 7
-	branches         = 8
-	selectAll        = 9
-	reload           = -1
-	stashFile        = -2
-	discardFile      = -3
-	openFile         = -4
-	toggle           = 5
-	commit           = 6
+	changeTheme           = 10
+	fetchRemote           = 11
+	pushRemote            = 13
+	stashes               = 14
+	committed             = 15
+	submodules            = 16
+	uncommit              = -9
+	fetchAfterSwitch      = -10
+	fetchAfterStashSwitch = -11
+	publishRemote         = -5
+	stashApply            = -6
+	stashPop              = -7
+	stashDrop             = -8
+	pullRemote            = 12
+	changeLayout          = 7
+	branches              = 8
+	selectAll             = 9
+	reload                = -1
+	stashFile             = -2
+	discardFile           = -3
+	openFile              = -4
+	toggle                = 5
+	commit                = 6
 )
 
 func (c *client) load(path string, action int) {
@@ -110,6 +117,10 @@ func (c *client) load(path string, action int) {
 }
 
 func (c *client) runAction(path string, action int, edit branchEdit) {
+	c.runRepositoryAction(path, action, edit, moduleEdit{})
+}
+
+func (c *client) runRepositoryAction(path string, action int, edit branchEdit, module moduleEdit) {
 	if c.busy {
 		return
 	}
@@ -121,11 +132,15 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 	}
 	c.busy = true
 	c.activity = actionActivity(action, c.view, edit.kind)
+	if module.action != 0 {
+		c.activity = module.progress()
+		c.modules.err = nil
+	}
 	c.notice = ""
 	c.remoteOutcome = outcomeNeutral
 	c.publish.open = false
 	timeout := 30 * time.Second
-	if isRemoteAction(action) {
+	if isRemoteAction(action) || module.action == git.AddSubmodule || module.action == git.UpdateSubmodule {
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -140,8 +155,13 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		defer cancel()
 		var err error
 		var uncommitMessage string
+		var branchStashed bool
 
 		switch {
+		case module.action != 0:
+			err = git.EditSubmodule(ctx, s.Root, module.action, module.path, module.remote)
+		case edit.kind == "Switch":
+			branchStashed, err = git.SwitchBranchWithChanges(ctx, s.Root, git.Branch{Name: edit.target, Remote: edit.remote}, edit.switchMode)
 		case edit.kind != "":
 			err = edit.run(ctx, s.Root)
 		case action == uncommit:
@@ -155,7 +175,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 			err = git.DiscardFile(ctx, s.Root, target)
 		case action == openFile:
 			err = openWorkingFile(s.Root, path)
-		case action == fetchRemote || action == fetchAfterSwitch:
+		case action == fetchRemote || action == fetchAfterSwitch || action == fetchAfterStashSwitch:
 			err = git.Fetch(ctx, s.Root)
 		case action == pullRemote:
 			err = git.Pull(ctx, s.Root)
@@ -170,7 +190,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		case action == commit:
 			err = git.Commit(ctx, s.Root, msg)
 		}
-		if isRemoteAction(action) {
+		if isRemoteAction(action) || module.action != 0 {
 			if ctx.Err() != nil {
 				if err == nil {
 					err = ctx.Err()
@@ -183,7 +203,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 		}
 		status := git.ReadStatus(ctx, dir)
 		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
-		r := result{view: v, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, status: status, data: tab.snapshot, revisions: tab.revisions, action: action, err: err, branchEdit: edit}
+		r := result{view: v, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
 		if status.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
@@ -199,7 +219,7 @@ func (c *client) update(g layout.Context) {
 		c.remoteOutcome = outcomeNeutral
 	}
 	defer func() {
-		if len(c.tabCache.results)+len(c.results)+len(c.previews)+len(c.picked) > 0 {
+		if len(c.tabCache.results)+len(c.results)+len(c.previews)+len(c.picked)+len(c.refresh.results) > 0 {
 			c.win.Invalidate()
 		}
 	}()
@@ -227,6 +247,9 @@ func (c *client) update(g layout.Context) {
 
 		if r.branchEdit.kind == "Switch" && r.err == nil {
 			c.notice = "Branch switched."
+			if r.branchStashed {
+				c.notice = "Branch switched. Changes saved in Stashes."
+			}
 		}
 		if r.branchEdit.kind != "" && r.branchEdit.kind != "Switch" {
 			if r.err == nil {
@@ -255,6 +278,8 @@ func (c *client) update(g layout.Context) {
 				c.notice = "Fetch complete."
 			case fetchAfterSwitch:
 				c.notice = "Branch switched and fetch complete."
+			case fetchAfterStashSwitch:
+				c.notice = "Branch switched and fetch complete. Changes saved in Stashes."
 			case pullRemote:
 				c.notice = "Pull complete."
 			case stashFile:
@@ -283,14 +308,31 @@ func (c *client) update(g layout.Context) {
 			c.rememberRepository(r.data.Root)
 		}
 		c.status = r.status
-		tab := tabData{snapshot: r.data, revisions: r.revisions}
+		tab := tabData{snapshot: r.data, revisions: r.revisions, modules: r.modules}
 		c.tabCache.entries[c.view] = &tab
 		c.applyTab(tab)
 		if r.branchEdit.kind == "Switch" && r.err == nil && len(r.remote.Remotes) > 0 {
-			c.load(c.state.Selected, fetchAfterSwitch)
+			action := fetchAfterSwitch
+			if r.branchStashed {
+				action = fetchAfterStashSwitch
+			}
+			c.load(c.state.Selected, action)
 			return
 		}
-		if errors.Is(r.err, git.ErrNothingStaged) {
+		if r.moduleEdit.action != 0 {
+			c.modules.finish(r.moduleEdit, r.err)
+			c.notice = r.moduleEdit.completed()
+			if r.err != nil {
+				c.notice = "Submodule operation failed."
+			}
+		} else if r.branchEdit.kind == "Switch" && (errors.Is(r.err, git.ErrBranchHasChanges) ||
+			(r.err != nil && r.branchEdit.switchMode == git.MoveBranchChanges)) {
+			c.browser.open = true
+			c.browser.switchPrompt = branchSwitchPrompt{edit: r.branchEdit}
+			if !errors.Is(r.err, git.ErrBranchHasChanges) {
+				c.browser.switchPrompt.err = r.err
+			}
+		} else if errors.Is(r.err, git.ErrNothingStaged) {
 			c.notice = r.err.Error()
 		} else if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
 			c.notice = "Git operation failed."
@@ -299,6 +341,8 @@ func (c *client) update(g layout.Context) {
 				c.notice = "Fetch failed."
 			case fetchAfterSwitch:
 				c.notice = "Branch switched. Automatic fetch failed."
+			case fetchAfterStashSwitch:
+				c.notice = "Branch switched. Changes saved in Stashes. Automatic fetch failed."
 			case pullRemote:
 				c.notice = "Pull failed."
 			case pushRemote:
@@ -308,10 +352,14 @@ func (c *client) update(g layout.Context) {
 			}
 			if revisionTab(c.view) {
 				c.revisions.data.err = r.err.Error()
+			} else if c.view == git.SubmoduleView {
+				c.modules.err = r.err
 			} else {
 				c.setLines(r.err.Error())
 			}
 		}
+	case r := <-c.refresh.results:
+		c.applyRefresh(r, g.Now)
 	case t := <-c.tabCache.results:
 		if t.generation == c.generation {
 			c.tabCache.entries[c.view] = &t.data
@@ -330,7 +378,11 @@ func (c *client) update(g layout.Context) {
 	case p := <-c.picked:
 		c.busy = false
 		if p.err != nil {
-			c.library.report(p.previous, p.err)
+			if c.view == git.SubmoduleView && !c.library.open {
+				c.modules.err = p.err
+			} else {
+				c.library.report(p.previous, p.err)
+			}
 		} else if p.path != "" {
 			delete(c.library.unavailable, p.previous)
 			c.replaceRepository(p.previous, p.path)
@@ -375,6 +427,8 @@ func (c *client) update(g layout.Context) {
 			}
 		case committed:
 			c.switchTab(git.Committed)
+		case submodules:
+			c.switchTab(git.SubmoduleView)
 		case stashes:
 			if c.view != git.Stashes {
 				c.switchTab(git.Stashes)
@@ -427,7 +481,7 @@ func (c *client) update(g layout.Context) {
 		}
 		return
 	}
-	if c.updatePublish(g) || c.updateRepositories(g) || c.updateMenu(g) || c.updateFileMenu(g) || c.updateRevisions(g) {
+	if c.updatePublish(g) || c.updateRepositories(g) || c.updateMenu(g) || c.updateFileMenu(g) || c.updateRevisions(g) || c.updateSubmodules(g) {
 		return
 	}
 	for i := range c.items {
@@ -464,9 +518,13 @@ func main() {
 			switch e := c.win.Event().(type) {
 			case app.ViewEvent:
 				c.owner = windowHandle(e)
+				setWindowIcon(c.owner)
 			case app.DestroyEvent:
 				if c.cancel != nil {
 					c.cancel()
+				}
+				if c.refresh.cancel != nil {
+					c.refresh.cancel()
 				}
 				if e.Err != nil {
 					os.Exit(1)
@@ -475,6 +533,7 @@ func main() {
 			case app.FrameEvent:
 				gtx := app.NewContext(&ops, e)
 				c.update(gtx)
+				c.scheduleRefresh(gtx)
 				c.draw(gtx)
 				e.Frame(gtx.Ops)
 			}

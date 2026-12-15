@@ -6,8 +6,8 @@ import (
 )
 
 type Branch struct {
-	Name, Hash, Upstream string
-	Current, Remote      bool
+	Name, Hash, Upstream     string
+	Current, Remote, Default bool
 }
 
 // Only inspect local refs. This never contacts a remote or changes HEAD.
@@ -17,16 +17,54 @@ func Branches(ctx context.Context, dir string) ([]Branch, error) {
 		return nil, err
 	}
 	var refs []Branch
+	defaults := make(map[string]string)
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Split(line, "\x00")
-		if len(fields) != 5 || fields[4] != "" {
+		if len(fields) != 5 {
 			continue
 		}
 		name, remote := strings.CutPrefix(fields[0], "refs/remotes/")
+		if fields[4] != "" {
+			if remoteName, ok := strings.CutSuffix(name, "/HEAD"); remote && ok {
+				if _, ok := strings.CutPrefix(fields[4], "refs/remotes/"+remoteName+"/"); ok {
+					defaults[remoteName] = strings.TrimPrefix(fields[4], "refs/remotes/")
+				}
+			}
+			continue
+		}
 		if !remote {
 			name = strings.TrimPrefix(name, "refs/heads/")
 		}
 		refs = append(refs, Branch{Name: name, Remote: remote, Current: fields[1] == "*", Hash: fields[2], Upstream: fields[3]})
+	}
+	defaultRemote := "origin"
+	if defaults[defaultRemote] == "" && len(defaults) == 1 {
+		for remote := range defaults {
+			defaultRemote = remote
+		}
+	}
+	if remoteBranch := defaults[defaultRemote]; remoteBranch != "" {
+		localName := strings.TrimPrefix(remoteBranch, defaultRemote+"/")
+		defaultIndex, bestMatch := -1, 0
+		for i, ref := range refs {
+			var match int
+			switch {
+			case !ref.Remote && ref.Upstream == remoteBranch && ref.Name == localName:
+				match = 4
+			case !ref.Remote && ref.Upstream == remoteBranch:
+				match = 3
+			case !ref.Remote && ref.Upstream == "" && ref.Name == localName:
+				match = 2
+			case ref.Remote && ref.Name == remoteBranch:
+				match = 1
+			}
+			if match > bestMatch {
+				defaultIndex, bestMatch = i, match
+			}
+		}
+		if defaultIndex >= 0 {
+			refs[defaultIndex].Default = true
+		}
 	}
 	return refs, nil
 }

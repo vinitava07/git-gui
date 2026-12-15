@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -55,10 +56,69 @@ func Publish(ctx context.Context, root, remote string) error {
 }
 
 func SwitchBranch(ctx context.Context, root string, branch Branch) error {
-	args := []string{"switch", "--no-guess"}
+	args := []string{"switch", "--no-guess", "--no-recurse-submodules"}
 	if branch.Remote {
+		refs, err := Branches(ctx, root)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if !ref.Remote && ref.Upstream == branch.Name {
+				return SwitchBranch(ctx, root, ref)
+			}
+		}
 		args = append(args, "--track")
 	}
 	_, err := run(ctx, root, append(args, "--", branch.Name)...)
 	return err
+}
+
+type BranchSwitchMode int
+
+const (
+	CheckBranchChanges BranchSwitchMode = iota
+	MoveBranchChanges
+	StashBranchChanges
+)
+
+var ErrBranchHasChanges = errors.New("The working tree has local changes.")
+
+func SwitchBranchWithChanges(ctx context.Context, root string, branch Branch, mode BranchSwitchMode) (bool, error) {
+	changes := func() (string, error) {
+		return run(ctx, root, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")
+	}
+	status, err := changes()
+	if err != nil {
+		return false, err
+	}
+	if status != "" && mode == CheckBranchChanges {
+		return false, ErrBranchHasChanges
+	}
+	stashed := false
+	if status != "" && mode == StashBranchChanges {
+		before, err := run(ctx, root, "stash", "list", "-1", "--format=%H")
+		if err != nil {
+			return false, err
+		}
+		if _, err := run(ctx, root, "stash", "push", "--include-untracked", "--message", "Ramo: before switching to "+branch.Name); err != nil {
+			return false, err
+		}
+		after, err := run(ctx, root, "stash", "list", "-1", "--format=%H")
+		if err != nil {
+			return false, fmt.Errorf("Could not verify the stash. Review Stashes before switching: %w", err)
+		}
+		stashed = before != after && after != ""
+		if remaining, err := changes(); err != nil {
+			return stashed, fmt.Errorf("Could not check the working tree after stashing: %w", err)
+		} else if remaining != "" {
+			return stashed, fmt.Errorf("Git left some changes in the working tree. Review Changes and Stashes before switching.")
+		}
+	}
+	if err := SwitchBranch(ctx, root, branch); err != nil {
+		if stashed {
+			return true, fmt.Errorf("Changes were saved in Stashes, but the branch switch failed: %w", err)
+		}
+		return false, err
+	}
+	return stashed, nil
 }

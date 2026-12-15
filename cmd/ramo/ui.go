@@ -213,7 +213,9 @@ func (c *client) draw(g ctx) {
 				return c.activityBar(statusContext)
 			}),
 			layout.Flexed(1, func(g ctx) dim {
-
+				if c.view == git.SubmoduleView {
+					return c.submodulePanel(g)
+				}
 				if revisionTab(c.view) {
 					return c.revisionPanel(g)
 				}

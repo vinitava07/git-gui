@@ -25,8 +25,29 @@ func TestBranches(t *testing.T) {
 	must("update-ref", "refs/remotes/origin/main", "HEAD")
 	must("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	refs, err := Branches(ctx, root)
-	if err != nil || len(refs) != 3 || refs[0].Name != "feature/sidebar" || refs[1].Name != "main" || !refs[1].Current || refs[2].Name != "origin/main" || !refs[2].Remote {
+	if err != nil || len(refs) != 3 || refs[0].Name != "feature/sidebar" || refs[0].Default ||
+		refs[1].Name != "main" || !refs[1].Current || !refs[1].Default || refs[2].Name != "origin/main" || !refs[2].Remote || refs[2].Default {
 		t.Fatal(refs, err)
+	}
+	must("update-ref", "refs/remotes/origin/trunk", "HEAD")
+	must("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	must("update-ref", "refs/remotes/fork/main", "HEAD")
+	must("symbolic-ref", "refs/remotes/fork/HEAD", "refs/remotes/fork/main")
+	refs, err = Branches(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ref := range refs {
+		if ref.Name == "origin/trunk" {
+			found = true
+		}
+		if ref.Default != (ref.Name == "origin/trunk") {
+			t.Fatalf("unexpected default marker on %+v", ref)
+		}
+	}
+	if !found {
+		t.Fatal("remote default branch is missing")
 	}
 	if must("branch", "--show-current") != "main\n" || must("status", "--porcelain") != "" {
 		t.Fatal("repository changed")

@@ -129,3 +129,25 @@ func TestBranchManagementMenu(t *testing.T) {
 		t.Fatal("expected confirmation before deletion")
 	}
 }
+
+func TestBranchSwitchOffersMoveAndStash(t *testing.T) {
+	c := client{theme: material.NewTheme(), results: make(chan result, 1)}
+	snapshot := git.Snapshot{Root: "repo"}
+	c.state = snapshot
+	c.results <- result{
+		data:       snapshot,
+		status:     snapshot,
+		branchEdit: branchEdit{kind: "Switch", target: "topic"},
+		err:        git.ErrBranchHasChanges,
+	}
+	g := layout.Context{}
+	c.update(g)
+	if !c.browser.open || c.browser.switchPrompt.edit.target != "topic" || c.busy {
+		t.Fatal("the branch switch should wait for a choice")
+	}
+	c.browser.switchPrompt.cancel.Click()
+	c.update(g)
+	if c.browser.switchPrompt.edit.kind != "" || c.busy {
+		t.Fatal("cancel should dismiss the prompt without starting Git")
+	}
+}
