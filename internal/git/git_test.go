@@ -81,7 +81,7 @@ func TestCommitSelected(t *testing.T) {
 		if s.Selected != selected {
 			t.Fatal(s)
 		}
-		if err := Toggle(ctx, s, v); err != nil {
+		if err := Toggle(ctx, s, v, []string{s.Selected}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -106,6 +106,38 @@ func TestCommitSelected(t *testing.T) {
 	toggle(Changes)
 	toggle(Staged)
 	if s := Read(ctx, dir, Changes, selected); s.StagedCount != 0 || !strings.Contains(s.Preview, "deleted file") {
+		t.Fatal(s)
+	}
+}
+
+func TestBatchIndex(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := run(ctx, dir, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"-one.txt", "two [1].txt", "two 1.txt"}
+	for _, p := range paths {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(p), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := Read(ctx, dir, Changes, "")
+	if err := Toggle(ctx, s, Changes, nil); err == nil {
+		t.Fatal("empty selection accepted")
+	}
+	if err := Toggle(ctx, s, Changes, paths[:2]); err != nil {
+		t.Fatal(err)
+	}
+	s = Read(ctx, dir, Staged, "")
+	if s.StagedCount != 2 || s.ChangedCount != 1 || s.Files[1].Path != paths[1] {
+		t.Fatal(s)
+	}
+	if err := Toggle(ctx, s, Staged, paths[:2]); err != nil {
+		t.Fatal(err)
+	}
+	s = Read(ctx, dir, Changes, "")
+	if s.StagedCount != 0 || s.ChangedCount != 3 {
 		t.Fatal(s)
 	}
 }

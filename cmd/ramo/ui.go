@@ -25,153 +25,177 @@ func (c *client) label(s string, size unit.Sp, fg uint32) layout.Widget {
 		return l.Layout(g)
 	}
 }
-func (c *client) button(i int, s string) layout.FlexChild {
-	return layout.Rigid(func(g ctx) dim {
-		b := material.Button(c.theme, &c.buttons[i], s)
-		b.TextSize = 14
-		b.CornerRadius = 6
-		b.Background = rgb(0x273449)
-		if i == commit && !c.canCommit() {
-			g = g.Disabled()
-		}
-		if i == 0 || i == commit || i == toggle {
-			b.Background = rgb(0x137660)
-		}
-		if i == int(c.view)+2 {
-			b.Background = rgb(0x325ebe)
-		}
-		return layout.Inset{Left: 7}.Layout(g, b.Layout)
-	})
-}
 func background(g ctx, col uint32) {
-	paint.FillShape(g.Ops, rgb(col), clip.UniformRRect(image.Rectangle{Max: g.Constraints.Max}, 7).Op(g.Ops))
+	paint.FillShape(g.Ops, rgb(col), clip.UniformRRect(image.Rectangle{Max: g.Constraints.Max}, g.Dp(2)).Op(g.Ops))
 }
-func box(w layout.Widget) layout.Widget {
-	return func(g ctx) dim {
-		return layout.UniformInset(4).Layout(g, func(g ctx) dim { background(g, 0x18212e); return layout.UniformInset(12).Layout(g, w) })
+
+func (c *client) sidebar(g ctx) dim {
+	s := c.state
+	action, title := "Stage", "Changed files"
+	if c.view == git.Staged {
+		action, title = "Unstage", "Staged files"
 	}
+	return vertical.Layout(g,
+		layout.Flexed(1, c.box(func(g ctx) dim {
+			return vertical.Layout(g,
+				layout.Rigid(func(g ctx) dim {
+					return layout.Inset{Left: 4, Right: 4, Bottom: 4}.Layout(g, func(g ctx) dim {
+						return horizontal.Layout(g, layout.Flexed(1, c.title(title, 15, c.colors.ink)), layout.Rigid(c.label(fmt.Sprintf("%d selected", len(c.marks.checked)), 12, c.colors.muted)))
+					})
+				}),
+				layout.Rigid(c.selectionTools),
+				layout.Flexed(1, func(g ctx) dim {
+					if len(s.Files) == 0 {
+						return layout.Center.Layout(g, c.label("No files in this view", 14, c.colors.muted))
+					}
+					return material.List(c.theme, &c.lists[0]).Layout(g, len(s.Files), c.file)
+				}), c.button(toggle, fmt.Sprintf("%s selected (%d)", action, len(c.marks.checked))))
+		})),
+		layout.Rigid(c.box(func(g ctx) dim {
+			return vertical.Layout(g, layout.Rigid(c.title("Commit message", 15, c.colors.ink)),
+				layout.Rigid(func(g ctx) dim {
+					g.Constraints.Min.X = g.Constraints.Max.X
+					ed := material.Editor(c.theme, &c.message, "Describe your changes")
+					ed.TextSize = 14
+					ed.HintColor = rgb(c.colors.muted)
+					edge := uint32(c.colors.border)
+					if g.Focused(&c.message) {
+						edge = c.colors.ink
+					}
+					return padding(0, 12, surface(c.colors.canvas, edge, 3, padding(12, 12, ed.Layout)))(g)
+				}), c.button(commit, fmt.Sprintf("Commit staged (%d)", s.StagedCount)))
+		})))
+}
+
+func (c *client) diffHeader(g ctx) dim {
+	if c.state.Selected == "" {
+		return dim{}
+	}
+	mode := "Side by side"
+	if c.split {
+		mode = "Unified"
+	}
+	return layout.Inset{Bottom: 14}.Layout(g, func(g ctx) dim {
+		return horizontal.Layout(g, layout.Rigid(glyph(fileIcon, 19, c.colors.muted)),
+			layout.Flexed(1, c.title("  "+c.state.Selected, 15, c.colors.ink)),
+			layout.Rigid(padding(5, 0, c.title(fmt.Sprintf("+%d", c.added), 13, c.colors.added))),
+			layout.Rigid(padding(5, 0, c.title(fmt.Sprintf("−%d", c.removed), 13, c.colors.removed))),
+			c.button(changeLayout, mode))
+	})
 }
 func (c *client) file(g ctx, j int) dim {
 	f := c.state.Files[j]
-	return c.items[j].Layout(g, func(g ctx) dim {
-		g.Constraints.Min.X = g.Constraints.Max.X
-		g.Constraints.Min.Y = g.Dp(38)
-		g.Constraints.Max.Y = g.Dp(38)
-		if f.Path == c.state.Selected {
-			background(g, 0x234876)
-		} else if c.items[j].Hovered() {
-			background(g, 0x273449)
-		}
-		fg := uint32(0xffc078)
-		if strings.ContainsAny(f.Code, "A?") {
-			fg = 0x63e6af
-		} else if strings.Contains(f.Code, "D") {
-			fg = 0xff929d
-		}
-		return layout.Inset{Left: 10}.Layout(g, func(g ctx) dim {
-			return layout.Flex{Alignment: layout.Middle}.Layout(g,
-				layout.Rigid(c.label(strings.TrimSpace(f.Code)+"    ", 13, fg)),
-				layout.Flexed(1, c.label(f.Path, 14, 0xe4ebf8)))
-		})
-	})
-}
-func (c *client) sidebar(g ctx) dim {
-	s := c.state
-	return layout.Flex{Axis: layout.Vertical}.Layout(g,
-		layout.Flexed(1, box(func(g ctx) dim {
-			if len(s.Files) == 0 {
-				return c.label("No files in this view", 14, 0xa9b6cb)(g)
-			}
-			return material.List(c.theme, &c.lists[0]).Layout(g, len(s.Files), c.file)
-		})),
+	item := &c.items[j]
+	checked := c.marks.checked[f.Path]
+	g.Constraints.Min.X = g.Constraints.Max.X
+	g.Constraints.Min.Y = g.Dp(38)
+	g.Constraints.Max.Y = g.Dp(38)
+	if f.Path == c.state.Selected {
+		background(g, c.colors.selected)
+	} else if item.row.Hovered() || item.box.Hovered() {
+		background(g, c.colors.raised)
+	} else if checked {
+		background(g, c.colors.checked)
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(g,
 		layout.Rigid(func(g ctx) dim {
-			return layout.UniformInset(10).Layout(g, func(g ctx) dim {
-				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Start}.Layout(g,
-					layout.Rigid(c.label("COMMIT MESSAGE", 12, 0x99acc8)),
-					layout.Rigid(func(g ctx) dim {
-						return layout.Inset{Top: 10, Bottom: 10}.Layout(g, func(g ctx) dim {
-							g.Constraints.Min.X = g.Constraints.Max.X
-							g.Constraints.Min.Y = g.Dp(44)
-							background(g, 0x243247)
-							ed := material.Editor(c.theme, &c.message, "Describe the changes")
-							ed.TextSize = 14
-							ed.HintColor = rgb(0xa9b6cb)
-							return layout.UniformInset(10).Layout(g, ed.Layout)
-						})
-					}),
-					c.button(commit, fmt.Sprintf("Commit staged (%d)", s.StagedCount)))
+			return item.box.Layout(g, func(g ctx) dim {
+				return layout.UniformInset(10).Layout(g, func(g ctx) dim {
+					icon, fg := c.theme.Icon.CheckBoxUnchecked, uint32(c.colors.muted)
+					if checked {
+						icon, fg = c.theme.Icon.CheckBoxChecked, c.colors.ink
+					}
+					g.Constraints.Min.X = g.Dp(18)
+					g.Constraints.Max.X = g.Dp(18)
+					return icon.Layout(g, rgb(fg))
+				})
+			})
+		}),
+		layout.Flexed(1, func(g ctx) dim {
+			return item.row.Layout(g, func(g ctx) dim {
+				g.Constraints.Min.Y = g.Dp(38)
+				fg := uint32(c.colors.modified)
+				if strings.ContainsAny(f.Code, "A?") {
+					fg = c.colors.added
+				} else if strings.Contains(f.Code, "D") {
+					fg = c.colors.removed
+				}
+				return layout.Inset{Right: 8}.Layout(g, func(g ctx) dim {
+					g.Constraints.Min.Y = 0
+					return layout.W.Layout(g, func(g ctx) dim {
+						return horizontal.Layout(g, layout.Rigid(glyph(fileIcon, 16, c.colors.muted)),
+							layout.Flexed(1, c.label("  "+f.Path, 14, c.colors.ink)),
+							layout.Rigid(c.title(strings.TrimSpace(f.Code), 12, fg)))
+					})
+				})
 			})
 		}))
 }
 func (c *client) diff(g ctx) dim {
+	if c.split && c.view != git.History && c.state.Selected != "" {
+		return c.sideBySide(g)
+	}
 	return material.List(c.theme, &c.lists[1]).Layout(g, len(c.lines), func(g ctx, j int) dim {
-		s := c.lines[j]
-		fg := uint32(0xdce4f0)
-		bg := uint32(0x18212e)
-		switch {
-		case strings.HasPrefix(s, "+"):
-			fg = 0x89ebbb
-			bg = 0x13382f
-		case strings.HasPrefix(s, "-"):
-			fg = 0xffadb2
-			bg = 0x412631
-		case strings.HasPrefix(s, "@@"), strings.HasPrefix(s, "diff --git"):
-			fg = 0x8fb6ff
-			bg = 0x1c304a
+		if len(c.numbers) == 0 || c.numbers[j] == (numbers{}) {
+			return c.diffLine(g, c.lines[j])
 		}
-		return layout.Background{}.Layout(g, func(g ctx) dim { background(g, bg); return dim{Size: g.Constraints.Max} }, func(g ctx) dim {
-			g.Constraints.Min.X = g.Constraints.Max.X
-			l := material.Label(c.theme, 14, strings.ReplaceAll(s, "\t", "    "))
-			l.Font.Typeface = "Consolas, DejaVu Sans Mono, monospace"
-			l.Color = rgb(fg)
-			return layout.Inset{Left: 8, Top: 3, Bottom: 3}.Layout(g, l.Layout)
-		})
+		n := c.numbers[j]
+		return layout.Flex{Alignment: layout.Start}.Layout(g, c.gutter(n.before), c.gutter(n.after), layout.Flexed(1, func(g ctx) dim { return c.diffLine(g, c.lines[j]) }))
+	})
+}
+func (c *client) diffLine(g ctx, s string) dim {
+	fg := uint32(c.colors.ink)
+	bg := uint32(c.colors.panel)
+	switch {
+	case strings.HasPrefix(s, "+"):
+		fg = c.colors.added
+		bg = c.colors.addBG
+	case strings.HasPrefix(s, "-"):
+		fg = c.colors.removed
+		bg = c.colors.removeBG
+	case strings.HasPrefix(s, "@@"), strings.HasPrefix(s, "diff --git"):
+		fg = c.colors.hunk
+		bg = c.colors.raised
+	}
+	return layout.Background{}.Layout(g, func(g ctx) dim {
+		// The list's maximum height is unbounded. Fit the background to the measured label.
+		g.Constraints.Max = g.Constraints.Min
+		paint.FillShape(g.Ops, rgb(bg), clip.Rect{Max: g.Constraints.Min}.Op())
+		return dim{Size: g.Constraints.Min}
+	}, func(g ctx) dim {
+		g.Constraints.Min.X = g.Constraints.Max.X
+		l := material.Label(c.theme, 14, strings.ReplaceAll(s, "\t", "    "))
+		l.Font.Typeface = "Consolas, DejaVu Sans Mono, monospace"
+		l.Color = rgb(fg)
+		return layout.Inset{Left: 10, Top: 5, Bottom: 5}.Layout(g, l.Layout)
 	})
 }
 func (c *client) draw(g ctx) {
-	paint.Fill(g.Ops, rgb(0x0e1520))
+	c.colors = darkPalette
+	if c.light {
+		c.colors = lightPalette
+	}
+	paint.Fill(g.Ops, rgb(c.colors.canvas))
 	if c.busy {
 		g = g.Disabled()
 	}
-	c.theme.Fg = rgb(0xe2ebfc)
-	s := c.state
-	row := layout.Flex{Alignment: layout.Middle}
-	notice := c.notice
-	if c.busy {
-		notice = "Working…"
-	}
-	layout.UniformInset(16).Layout(g, func(g ctx) dim {
-		return layout.Flex{Axis: layout.Vertical}.Layout(g,
-			layout.Rigid(func(g ctx) dim {
-				return row.Layout(g,
-					layout.Rigid(c.label("RAMO    ", 21, 0x63e6af)),
-					layout.Flexed(1, c.label(c.dir, 14, 0xb1c2da)),
-					c.button(0, "Open repository…"), c.button(1, "Refresh"))
-			}),
-			layout.Rigid(func(g ctx) dim {
-				return layout.Inset{Top: 14, Bottom: 10}.Layout(g, func(g ctx) dim {
-					return row.Layout(g, layout.Flexed(1, c.label(s.Branch, 16, 0xe2ebfc)), layout.Rigid(c.label(notice, 13, 0x63e6af)), c.button(2, fmt.Sprintf("Changes  %d", s.ChangedCount)), c.button(3, fmt.Sprintf("Staged  %d", s.StagedCount)), c.button(4, "History"))
-				})
-			}),
+	c.theme.Bg = rgb(c.colors.panel)
+	c.theme.ContrastFg = rgb(c.colors.panel)
+	c.theme.Fg = rgb(c.colors.ink)
+	c.theme.ContrastBg = rgb(c.colors.ink)
+	padding(0, 8, func(g ctx) dim {
+		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
 			layout.Flexed(1, func(g ctx) dim {
+
 				if c.view == git.History {
-					return box(c.diff)(g)
+					return c.box(c.diff)(g)
 				}
-				return row.Layout(g, layout.Flexed(.32, c.sidebar), layout.Flexed(.68, box(func(g ctx) dim {
-					return layout.Flex{Axis: layout.Vertical}.Layout(g,
-						layout.Rigid(func(g ctx) dim {
-							if s.Selected == "" {
-								return dim{}
-							}
-							action := "Stage file"
-							if c.view == git.Staged {
-								action = "Unstage file"
-							}
-							return layout.Inset{Bottom: 12}.Layout(g, func(g ctx) dim {
-								return row.Layout(g, layout.Flexed(1, c.label(s.Selected, 16, 0xe2ebfc)), c.button(toggle, action))
-							})
-						}), layout.Flexed(1, c.diff))
+				return horizontal.Layout(g, layout.Flexed(.32, c.sidebar), layout.Flexed(.68, c.box(func(g ctx) dim {
+					return vertical.Layout(g, layout.Rigid(c.diffHeader), layout.Flexed(1, c.diff))
 				})))
 			}))
-	})
+	})(g)
+	if c.browser.open {
+		c.branchMenu(g)
+	}
 }

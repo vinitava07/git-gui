@@ -1,0 +1,170 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"path/filepath"
+
+	"gioui.org/font"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+	"golang.org/x/exp/shiny/materialdesign/icons"
+	"ramo/internal/git"
+)
+
+var horizontal = layout.Flex{Alignment: layout.Middle}
+var vertical = layout.Flex{Axis: layout.Vertical}
+
+func symbol(data []byte) *widget.Icon {
+	i, err := widget.NewIcon(data)
+	if err != nil {
+		panic(err)
+	}
+	return i
+}
+
+var (
+	downIcon    = symbol(icons.NavigationExpandMore)
+	upIcon      = symbol(icons.NavigationExpandLess)
+	partialIcon = symbol(icons.ToggleIndeterminateCheckBox)
+	branchIcon  = symbol(icons.CommunicationCallSplit)
+	fileIcon    = symbol(icons.ActionDescription)
+	streamIcon  = symbol(icons.ActionViewStream)
+	minusIcon   = symbol(icons.ContentRemove)
+	buttonIcons = []*widget.Icon{
+		symbol(icons.FileFolderOpen), symbol(icons.NavigationRefresh),
+		symbol(icons.ActionCompareArrows), symbol(icons.ActionDoneAll), symbol(icons.ActionHistory),
+		symbol(icons.ContentAdd), symbol(icons.ActionDone), symbol(icons.ActionViewWeek), branchIcon,
+	}
+)
+
+func glyph(icon *widget.Icon, size unit.Dp, fg uint32) layout.Widget {
+	return func(g ctx) dim {
+		n := g.Dp(size)
+		g.Constraints = layout.Exact(image.Pt(n, n))
+		return icon.Layout(g, rgb(fg))
+	}
+}
+
+func padding(x, y unit.Dp, w layout.Widget) layout.Widget {
+	return func(g ctx) dim { return layout.Inset{Left: x, Right: x, Top: y, Bottom: y}.Layout(g, w) }
+}
+
+// Paint only the measured bounds, including inside a scrolling list.
+func surface(bg, outline uint32, radius unit.Dp, w layout.Widget) layout.Widget {
+	return func(g ctx) dim {
+		return layout.Background{}.Layout(g, func(g ctx) dim {
+			rect := image.Rectangle{Max: g.Constraints.Min}
+			r := g.Dp(radius)
+			if outline != 0 {
+				paint.FillShape(g.Ops, rgb(outline), clip.UniformRRect(rect, r).Op(g.Ops))
+				rect = rect.Inset(1)
+				r = max(0, r-1)
+			}
+			paint.FillShape(g.Ops, rgb(bg), clip.UniformRRect(rect, r).Op(g.Ops))
+			return dim{Size: g.Constraints.Min}
+		}, w)
+	}
+}
+func (c *client) box(w layout.Widget) layout.Widget {
+	return surface(c.colors.panel, c.colors.border, 0, padding(12, 12, w))
+}
+func (c *client) title(s string, size unit.Sp, fg uint32) layout.Widget {
+	return func(g ctx) dim {
+		l := material.Label(c.theme, size, s)
+		l.Color = rgb(fg)
+		l.Font.Weight = font.SemiBold
+		l.MaxLines = 1
+		return l.Layout(g)
+	}
+}
+func (c *client) button(i int, s string) layout.FlexChild {
+	return layout.Rigid(func(g ctx) dim {
+		icon := buttonIcons[i]
+		bg, fg, edge := uint32(c.colors.canvas), uint32(c.colors.ink), uint32(c.colors.border)
+		tab := i >= 2 && i <= 4
+		full := i == toggle || i == commit
+		gap := unit.Dp(8)
+		if tab {
+			bg, fg, edge = c.colors.canvas, c.colors.muted, 0
+			gap = 2
+		}
+		if i == int(c.view)+2 || (c.browser.open && i == branches) {
+			bg, fg = c.colors.selected, c.colors.ink
+		}
+		if i == changeLayout && c.split {
+			icon = streamIcon
+		}
+		if full {
+			gap = 0
+			g.Constraints.Min.X = g.Constraints.Max.X
+			if i == commit {
+				bg, fg, edge = c.colors.ink, c.colors.panel, 0
+			} else {
+				bg, fg, edge = c.colors.raised, c.colors.ink, c.colors.border
+			}
+			if i == toggle && c.view == git.Staged {
+				icon = minusIcon
+			}
+		}
+		disabled := (i == branches && c.state.Root == "") || (i == commit && !c.canCommit()) || (i == toggle && len(c.marks.checked) == 0)
+		if disabled {
+			g = g.Disabled()
+			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border
+		} else if c.buttons[i].Hovered() {
+			if full && i == commit {
+				bg = c.colors.muted
+			} else {
+				bg = c.colors.selected
+				fg = c.colors.ink
+			}
+		}
+		return layout.Inset{Left: gap}.Layout(g, func(g ctx) dim {
+			return c.buttons[i].Layout(g, surface(bg, edge, 4, padding(11, 8, func(g ctx) dim {
+				return layout.Center.Layout(g, func(g ctx) dim {
+					parts := []layout.FlexChild{layout.Rigid(glyph(icon, 16, fg)), layout.Rigid(c.label("  "+s, 13, fg))}
+					if tab {
+						parts = []layout.FlexChild{layout.Rigid(c.title(s, 13, fg))}
+					}
+					if i == branches {
+						arrow := downIcon
+						if c.browser.open {
+							arrow = upIcon
+						}
+						parts = append(parts, layout.Rigid(func(g ctx) dim { return layout.Inset{Left: 7}.Layout(g, glyph(arrow, 17, fg)) }))
+					}
+					return horizontal.Layout(g, parts...)
+				})
+			})))
+		})
+	})
+}
+func (c *client) top(g ctx) dim {
+	return layout.Inset{Left: 6, Right: 6, Top: 4, Bottom: 12}.Layout(g, func(g ctx) dim {
+		return horizontal.Layout(g,
+			layout.Rigid(padding(8, 0, glyph(fileIcon, 18, c.colors.muted))),
+			layout.Flexed(1, func(g ctx) dim {
+				return vertical.Layout(g,
+					layout.Rigid(c.title(filepath.Base(c.dir), 15, c.colors.ink)),
+					layout.Rigid(c.label(c.dir, 12, c.colors.muted)))
+			}),
+			c.button(0, "Open repository"), c.button(1, "Refresh"), layout.Rigid(c.themeButton))
+	})
+}
+func (c *client) tabs(g ctx) dim {
+	s := c.state
+	notice := c.notice
+	if c.busy {
+		notice = "Working…"
+	}
+	return layout.Inset{Bottom: 7, Right: 8}.Layout(g, func(g ctx) dim {
+		return horizontal.Layout(g, c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)),
+			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(4, "History"),
+			layout.Flexed(1, padding(12, 0, c.label(notice, 13, c.colors.ink))),
+			c.button(branches, c.branchTitle()))
+	})
+}

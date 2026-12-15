@@ -1,0 +1,32 @@
+package git
+
+import (
+	"context"
+	"strings"
+)
+
+type Branch struct {
+	Name, Hash, Upstream string
+	Current, Remote      bool
+}
+
+// Only inspect local refs. This never contacts a remote or changes HEAD.
+func Branches(ctx context.Context, dir string) ([]Branch, error) {
+	out, err := run(ctx, dir, "for-each-ref", "--sort=refname", "--format=%(refname)%00%(HEAD)%00%(objectname:short)%00%(upstream:short)%00%(symref)", "refs/heads/", "refs/remotes/")
+	if err != nil {
+		return nil, err
+	}
+	var refs []Branch
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Split(line, "\x00")
+		if len(fields) != 5 || fields[4] != "" {
+			continue
+		}
+		name, remote := strings.CutPrefix(fields[0], "refs/remotes/")
+		if !remote {
+			name = strings.TrimPrefix(name, "refs/heads/")
+		}
+		refs = append(refs, Branch{Name: name, Remote: remote, Current: fields[1] == "*", Hash: fields[2], Upstream: fields[3]})
+	}
+	return refs, nil
+}
