@@ -19,12 +19,12 @@ type tabResult struct {
 	data       tabData
 }
 type tabCache struct {
-	entries [git.SubmoduleView + 1]*tabData
+	entries [git.CommitGraphView + 1]*tabData
 	results chan tabResult
 }
 
 func (t *tabCache) clear() {
-	t.entries = [git.SubmoduleView + 1]*tabData{}
+	t.entries = [git.CommitGraphView + 1]*tabData{}
 }
 
 func readTab(ctx context.Context, status git.Snapshot, view git.View, path string, previous git.Revision, file string) tabData {
@@ -35,7 +35,7 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path strin
 	switch view {
 	case git.SubmoduleView:
 		data.modules.entries, data.modules.err = git.Submodules(ctx, status.Root)
-	case git.History, git.Stashes, git.Committed:
+	case git.History, git.Stashes, git.Committed, git.CommitGraphView:
 		if view == git.Stashes || !status.Initial {
 			data.revisions = readRevisions(ctx, status.Root, view, previous, file)
 		}

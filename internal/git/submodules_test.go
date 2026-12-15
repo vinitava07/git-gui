@@ -8,6 +8,70 @@ import (
 	"testing"
 )
 
+func TestParentChangesHideSubmoduleWorkingTreeEdits(t *testing.T) {
+	ctx := context.Background()
+	parent, source := t.TempDir(), t.TempDir()
+	must := func(dir string, args ...string) {
+		t.Helper()
+		if _, err := run(ctx, dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(dir, message string) {
+		t.Helper()
+		must(dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", message)
+	}
+	write := func(dir, name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(source, "init", "-b", "main")
+	write(source, "tracked.txt", "original")
+	must(source, "add", "tracked.txt")
+	commit(source, "Initial")
+	must(parent, "init", "-b", "main")
+	for _, name := range []string{"tracked-edit", "untracked-edit"} {
+		must(parent, "-c", "protocol.file.allow=always", "submodule", "add", "--", source, name)
+	}
+	commit(parent, "Add submodules")
+	must(parent, "submodule", "deinit", "--all")
+	must(parent, "config", "submodule.active", "tracked-edit")
+	if err := EditSubmodule(ctx, parent, UpdateAllSubmodules, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Submodules(ctx, parent); err != nil || len(got) != 2 || !got[0].Initialized || !got[1].Initialized {
+		t.Fatalf("update all must initialize both submodules: %+v, %v", got, err)
+	}
+	tracked := filepath.Join(parent, "tracked-edit")
+	write(tracked, "tracked.txt", "edited")
+	write(filepath.Join(parent, "untracked-edit"), "draft.txt", "new file")
+	if got := Read(ctx, parent, Changes, ""); got.Error != "" || got.ChangedCount != 0 || len(got.Files) != 0 {
+		t.Fatalf("submodule working tree edits appeared in the parent: %+v", got)
+	}
+	if got := Read(ctx, tracked, Changes, ""); got.ChangedCount != 1 || got.Selected != "tracked.txt" {
+		t.Fatalf("working tree edits should still be visible inside the submodule: %+v", got)
+	}
+
+	commit(source, "Advance the commit without changing files")
+	must(tracked, "fetch", "origin")
+	must(tracked, "switch", "--detach", "FETCH_HEAD")
+	changed := Read(ctx, parent, Changes, "tracked-edit")
+	if changed.ChangedCount != 1 || changed.Selected != "tracked-edit" || !strings.Contains(changed.Preview, "+Subproject commit") || strings.Contains(changed.Preview, "-dirty") {
+		t.Fatalf("the parent should display only the real commit pointer change: %+v", changed)
+	}
+	if err := StashFile(ctx, parent, changed.Selected); err == nil || !strings.Contains(err.Error(), "Submodules") {
+		t.Fatalf("stash should direct the user to the submodule: %v", err)
+	}
+	if err := Toggle(ctx, changed, Changes, []string{changed.Selected}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Read(ctx, parent, Staged, "tracked-edit"); got.StagedCount != 1 || got.ChangedCount != 0 || got.Selected != "tracked-edit" {
+		t.Fatalf("the commit pointer should be stageable without showing local submodule edits: %+v", got)
+	}
+}
+
 func TestSubmoduleLifecycle(t *testing.T) {
 	ctx := context.Background()
 	parent, source := t.TempDir(), t.TempDir()

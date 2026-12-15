@@ -81,10 +81,10 @@ func (c *client) activityBar(g ctx) dim {
 	}
 	return layout.Inset{Left: 6, Right: 6, Bottom: 8}.Layout(g, func(g ctx) dim {
 		size := g.Constraints.Constrain(image.Pt(g.Constraints.Max.X, g.Dp(38)))
-		if message == "" {
-			return dim{Size: size}
-		}
 		g.Constraints = layout.Exact(size)
+		if message == "" {
+			return layout.E.Layout(g, c.pullRequestStatus)
+		}
 		return surface(bg, c.colors.border, 4, padding(12, 4, func(g ctx) dim {
 			return horizontal.Layout(g,
 				layout.Rigid(func(g ctx) dim {
@@ -111,7 +111,8 @@ func (c *client) activityBar(g ctx) dim {
 						}
 						return surface(buttonBG, 0, 4, padding(6, 6, glyph(dismissIcon, 16, c.colors.ink)))(g)
 					})
-				}))
+				}),
+				layout.Rigid(c.pullRequestStatus))
 		}))(g)
 	})
 }

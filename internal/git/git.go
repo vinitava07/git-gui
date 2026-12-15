@@ -19,6 +19,7 @@ const (
 	Stashes
 	Committed
 	SubmoduleView
+	CommitGraphView
 )
 
 const limit = 512 * 1024
@@ -91,7 +92,8 @@ func ReadStatus(ctx context.Context, dir string) Snapshot {
 		return Snapshot{Branch: "No repository", Error: err.Error()}
 	}
 
-	state, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--untracked-files=all")
+	// The parent tracks a submodule's commit. Its working files belong to the submodule.
+	state, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
 	if err != nil {
 		return Snapshot{Error: err.Error()}
 	}
@@ -164,7 +166,7 @@ func Read(ctx context.Context, dir string, v View, selected string) Snapshot {
 }
 
 func Preview(ctx context.Context, s Snapshot, v View) string {
-	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames"}
+	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=dirty"}
 	if v == Staged {
 		args = append(args, "--cached")
 	}

@@ -41,6 +41,7 @@ const (
 	SyncSubmodule
 	RemoveSubmodule
 	CleanSubmodule
+	UpdateAllSubmodules
 )
 
 func EditSubmodule(ctx context.Context, root string, action SubmoduleAction, name, remote string) error {
@@ -66,6 +67,17 @@ func EditSubmodule(ctx context.Context, root string, action SubmoduleAction, nam
 	modules, err := Submodules(ctx, root)
 	if err != nil {
 		return err
+	}
+	if action == UpdateAllSubmodules {
+		if len(modules) == 0 {
+			return nil
+		}
+		// Pass every path explicitly so submodule.active cannot skip a checkout.
+		args := []string{"update", "--init", "--checkout", "--recursive", "--"}
+		for _, module := range modules {
+			args = append(args, module.Path)
+		}
+		return runSubmodule(ctx, root, args...)
 	}
 	for _, module := range modules {
 		if module.Path != name {

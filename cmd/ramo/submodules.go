@@ -22,6 +22,8 @@ func (e moduleEdit) progress() string {
 		return "Adding submodule…"
 	case git.UpdateSubmodule:
 		return "Updating submodule…"
+	case git.UpdateAllSubmodules:
+		return "Updating all submodules…"
 	case git.SyncSubmodule:
 		return "Syncing submodule URLs…"
 	case git.CleanSubmodule:
@@ -37,6 +39,8 @@ func (e moduleEdit) completed() string {
 		return "Submodule added and staged."
 	case git.UpdateSubmodule:
 		return "Submodule updated to the recorded commit."
+	case git.UpdateAllSubmodules:
+		return "All submodules updated to their recorded commits."
 	case git.SyncSubmodule:
 		return "Submodule URLs synced."
 	case git.CleanSubmodule:
@@ -65,6 +69,7 @@ type moduleView struct {
 	pending   moduleEdit
 	url, path widget.Editor
 	add       widget.Clickable
+	updateAll widget.Clickable
 	confirm   widget.Clickable
 	cancel    widget.Clickable
 }
@@ -125,6 +130,10 @@ func (c *client) updateSubmodules(g ctx) bool {
 		v.url.SingleLine, v.path.SingleLine = true, true
 		return true
 	}
+	if v.updateAll.Clicked(g) && v.data.err == nil && len(v.data.entries) > 0 {
+		submit(moduleEdit{action: git.UpdateAllSubmodules})
+		return true
+	}
 	for i, entry := range v.data.entries {
 		row := &v.rows[i]
 		switch {
@@ -154,8 +163,10 @@ func (c *client) submodulePanel(g ctx) dim {
 	return c.box(func(g ctx) dim {
 		return vertical.Layout(g,
 			layout.Rigid(func(g ctx) dim {
+				ready := c.state.Root != "" && !v.loading && !v.adding && v.pending.action == 0
 				return horizontal.Layout(g, layout.Flexed(1, c.title("Submodules", 15, c.colors.ink)),
-					button(&v.add, "Add submodule…", c.state.Root != "" && !v.loading && !v.adding && v.pending.action == 0))
+					button(&v.updateAll, "Update all", ready && v.data.err == nil && len(v.data.entries) > 0),
+					button(&v.add, "Add submodule…", ready))
 			}),
 			layout.Rigid(func(g ctx) dim {
 				err := v.err

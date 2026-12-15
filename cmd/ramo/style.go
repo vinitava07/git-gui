@@ -96,7 +96,7 @@ func (c *client) button(i int, s string) layout.FlexChild {
 			bg, fg, edge = c.colors.canvas, c.colors.muted, 0
 			gap = 2
 		}
-		if (i == 0 && c.library.open) || (c.view <= git.History && i == int(c.view)+2) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
+		if (i == 0 && c.library.open) || (c.view <= git.History && i == int(c.view)+2) || (c.view == git.CommitGraphView && i == 4) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
 			bg, fg = c.colors.selected, c.colors.ink
 		}
 		if i == changeLayout && c.split {
@@ -172,9 +172,19 @@ func (c *client) top(g ctx) dim {
 }
 func (c *client) tabs(g ctx) dim {
 	s := c.state
+	divider := layout.Rigid(padding(3, 0, func(g ctx) dim {
+		size := g.Constraints.Constrain(image.Pt(max(1, g.Dp(1)), g.Dp(17)))
+		paint.FillShape(g.Ops, rgb(c.colors.border), clip.Rect{Max: size}.Op())
+		return dim{Size: size}
+	}))
 	return layout.Inset{Bottom: 7, Right: 8}.Layout(g, func(g ctx) dim {
-		return horizontal.Layout(g, c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)),
-			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), c.button(submodules, "Submodules"), c.button(4, "History"), c.button(committed, "Committed"), c.button(stashes, "Stashes"),
+		return horizontal.Layout(g,
+			c.button(2, fmt.Sprintf("Changes   %d", s.ChangedCount)), divider,
+			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), divider,
+			c.button(submodules, "Submodules"), divider,
+			c.button(4, "History"), divider,
+			c.button(committed, "Committed"), divider,
+			c.button(stashes, "Stashes"),
 			layout.Flexed(1, func(g ctx) dim { return dim{Size: image.Pt(g.Constraints.Max.X, 0)} }),
 			c.button(branches, c.branchTitle()))
 	})

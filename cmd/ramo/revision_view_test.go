@@ -10,6 +10,33 @@ import (
 	"ramo/internal/git"
 )
 
+func TestCommitGraphToggleAndLayout(t *testing.T) {
+	c := client{theme: material.NewTheme(), view: git.History}
+	c.state.Root = "repo"
+	snapshot := c.state
+	entry := git.Revision{ID: "commit-object", Ref: "123abc", Subject: "Merge topic"}
+	c.tabCache.entries[git.History] = &tabData{snapshot: snapshot}
+	c.tabCache.entries[git.CommitGraphView] = &tabData{snapshot: snapshot, revisions: revisionData{
+		entries: []git.Revision{entry}, selected: entry,
+		graph: []git.GraphRow{{Refs: "HEAD -> main", Links: []git.GraphLink{
+			{From: 0, To: 0, FromCommit: true}, {From: 0, To: 1, Color: 1, FromCommit: true},
+		}}},
+	}}
+	var ops op.Ops
+	g := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(900, 560))}
+	c.revisions.toggleGraph.Click()
+	c.update(g)
+	c.draw(g)
+	if c.view != git.CommitGraphView || c.revisions.list.Position.Count != 1 || len(c.revisions.entries) != 1 {
+		t.Fatal("graph should show one selectable row for the merge")
+	}
+	c.revisions.toggleGraph.Click()
+	c.update(g)
+	if c.view != git.History || c.busy {
+		t.Fatal("Commit list should return to History")
+	}
+}
+
 func TestRevisionViews(t *testing.T) {
 	c := client{theme: material.NewTheme(), view: git.History}
 	commit := git.Revision{ID: "test-id", Ref: "short", Subject: "Update notes"}

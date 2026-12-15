@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"gioui.org/layout"
@@ -10,28 +11,36 @@ import (
 	"ramo/internal/git"
 )
 
-func commitTab(view git.View) bool   { return view == git.History || view == git.Committed }
+func commitTab(view git.View) bool {
+	return view == git.History || view == git.Committed || view == git.CommitGraphView
+}
 func revisionTab(view git.View) bool { return commitTab(view) || view == git.Stashes }
 
 type revisionData struct {
 	loading, stash  bool
 	entries         []git.Revision
+	graph           []git.GraphRow
 	selected        git.Revision
 	files           []git.File
 	file, diff, err string
 }
 
 func readRevisions(ctx context.Context, root string, view git.View, previous git.Revision, file string) revisionData {
-	entries, err := git.Revisions(ctx, root, view)
-	data := revisionData{entries: entries, stash: view == git.Stashes}
+	data := revisionData{stash: view == git.Stashes}
+	var err error
+	if view == git.CommitGraphView {
+		data.entries, data.graph, err = git.CommitGraph(ctx, root)
+	} else {
+		data.entries, err = git.Revisions(ctx, root, view)
+	}
 	if err != nil {
 		data.err = err.Error()
 		return data
 	}
-	if len(entries) == 0 {
+	if len(data.entries) == 0 {
 		return data
 	}
-	data.selected = selectRevision(entries, previous)
+	data.selected = selectRevision(data.entries, previous)
 	return readRevisionDetails(ctx, root, data, file, false)
 }
 
@@ -103,6 +112,7 @@ type revisionView struct {
 	restoreIndex             widget.Bool
 	uncommit                 widget.Clickable
 	confirmUncommit          bool
+	toggleGraph              widget.Clickable
 }
 
 func (v *revisionView) populate(data revisionData) {
@@ -131,6 +141,14 @@ func (c *client) updateRevisions(g ctx) bool {
 		return false
 	}
 	v := &c.revisions
+	if (c.view == git.History || c.view == git.CommitGraphView) && v.toggleGraph.Clicked(g) {
+		view := git.CommitGraphView
+		if c.view == git.CommitGraphView {
+			view = git.History
+		}
+		c.switchTab(view)
+		return true
+	}
 	for i := range v.entries {
 		if v.entries[i].Clicked(g) {
 			selected := v.data.entries[i]
@@ -177,10 +195,31 @@ func (c *client) revisionPanel(g ctx) dim {
 	if c.view == git.Stashes {
 		title = "Stashes"
 	}
+	if c.view == git.CommitGraphView {
+		title = "Commit graph"
+	}
 	return c.revisionsSplit.layout(g, c.colors, layout.Horizontal, .34, 200, 410,
 		c.box(func(g ctx) dim {
 			return vertical.Layout(g,
-				layout.Rigid(padding(4, 6, c.title(title, 15, c.colors.ink))),
+				layout.Rigid(func(g ctx) dim {
+					heading := padding(4, 6, c.title(title, 15, c.colors.ink))
+					if c.view == git.History || c.view == git.CommitGraphView {
+						label := "Commit graph"
+						if c.view == git.CommitGraphView {
+							label = "Commit list"
+						}
+						return horizontal.Layout(g, layout.Flexed(1, heading),
+							layout.Rigid(c.branchButton(&v.toggleGraph, label, c.state.Root != "")))
+					}
+					return heading(g)
+				}),
+				layout.Rigid(func(g ctx) dim {
+					if c.view == git.CommitGraphView && len(v.entries) > 0 {
+						scope := fmt.Sprintf("Up to %d commits across branches and tags", git.CommitGraphLimit)
+						return padding(4, 5, c.label(scope, 12, c.colors.muted))(g)
+					}
+					return dim{}
+				}),
 				layout.Flexed(1, func(g ctx) dim {
 					if len(v.entries) == 0 {
 						message := "No entries."
@@ -194,6 +233,9 @@ func (c *client) revisionPanel(g ctx) dim {
 							message = "Loading…"
 						}
 						return c.label(message, 13, c.colors.muted)(g)
+					}
+					if c.view == git.CommitGraphView {
+						return c.commitGraphList(g)
 					}
 					return material.List(c.theme, &v.list).Layout(g, len(v.entries), func(g ctx, i int) dim {
 						entry := v.data.entries[i]
@@ -237,6 +279,16 @@ func (c *client) revisionDetails(g ctx) dim {
 				mode = "Unified"
 			}
 			return horizontal.Layout(g, layout.Flexed(1, subject), c.button(changeLayout, mode))
+		}),
+		layout.Rigid(func(g ctx) dim {
+			if c.view == git.CommitGraphView {
+				for i, row := range v.data.graph {
+					if row.Refs != "" && v.data.entries[i] == v.data.selected {
+						return padding(4, 4, c.label(row.Refs, 12, c.colors.muted))(g)
+					}
+				}
+			}
+			return dim{}
 		}),
 		layout.Rigid(c.uncommitControls),
 		layout.Rigid(c.stashControls),

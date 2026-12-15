@@ -21,6 +21,8 @@ Choose **Clone…**, enter an HTTP, HTTPS, or SSH Git URL, then choose a parent 
 4. Enter a summary and click **Commit staged**. This creates a local commit containing everything currently staged, including files staged outside Ramo.
 5. Open **History** and select a commit and file to see its diff against the first parent. The first commit is compared with an empty tree.
 
+In **History**, choose **Commit graph** to see commit dots joined by colored branch and merge lines. The graph covers up to 100 commits across local branches, remote-tracking branches, and tags. Select a commit to inspect its changed files and diff. Use **Commit list** to return to the regular history.
+
 Ramo checks for external edits about every three seconds while a repository is open. **Changes** and **Staged** update automatically, including the selected diff. Checked files that are still in the list and your commit draft are preserved. Staging and committing remain explicit actions.
 
 Double-click a file to open its working copy in the system's default app. Right-click a file to **Stash changes** or **Discard changes**. Stash saves that file's changes in the repository's Git stash. Discard asks for confirmation and restores a tracked file from the index, keeping its staged version. Discarding an untracked file deletes it.
@@ -40,13 +42,17 @@ Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks f
 
 Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. Ramo also fetches automatically after switching branches in a repository with a configured remote. **Pull** updates the checked-out branch from its configured upstream when Git can fast-forward. If the histories diverge, Ramo displays Git's error. Both actions use your existing Git credentials and refresh the repository view when finished.
 
+For a GitHub branch, the status bar shows whether it has an open pull request and summarizes GitHub Actions workflows triggered by that PR's latest pushed commit. Click the PR number to open it in your browser. Ramo checks about every two minutes and after remote operations. Private repositories require a GitHub credential in your Git credential helper with access to the repository and its Actions runs.
+
 ## Submodules
 
-Open **Submodules** to see each submodule's initialization state and the commit recorded in the parent repository's index. **Initialize** and **Update** check out the recorded commit and initialize nested submodules. **Sync URL** copies URLs from `.gitmodules` into local Git configuration. **Open** switches Ramo to the initialized submodule repository.
+Open **Submodules** to see each submodule's initialization state and the commit recorded in the parent repository's index. **Initialize** and **Update** check out the recorded commit and initialize nested submodules. **Update all** does this for every submodule. **Sync URL** copies URLs from `.gitmodules` into local Git configuration. **Open** switches Ramo to the initialized submodule repository.
 
 **Add submodule** accepts an HTTP, HTTPS, or SSH URL and an optional path. Git stages the new submodule and `.gitmodules` changes in the parent repository. **Remove** asks for confirmation before staging removal and refuses to remove a checkout containing local changes, untracked files, or ignored files. Review staged changes in the parent repository before committing.
 
 Use **Clean local changes…** to discard staged and unstaged edits and delete untracked files inside an initialized submodule after confirmation. Cleanup keeps the current commit, ignored untracked files, and nested checkouts.
+
+The parent repository's **Changes** tab shows submodules when their recorded commit changes. To review or stash edits inside a submodule, use **Submodules → Open** and work with its files there.
 
 Use **Push** to send the current branch to its configured upstream. For a branch without an upstream, choose **Publish…** and select a remote. Publishing sets the same-named remote branch as the upstream. Both operations use normal Git push checks.
 
@@ -59,6 +65,12 @@ Use **New branch** to create a local branch at HEAD. Click a branch to switch to
 ## Stashes
 
 Open **Stashes**, select an entry, then select a tracked or untracked file to preview its diff. **Apply** restores the changes and keeps the entry. **Pop** restores the changes and removes the entry after a successful apply. Check **Restore staged changes** to have Git restore the stash’s index state when applying or popping it. **Drop…** asks for confirmation before removing the entry.
+
+## Download a build
+
+Open **Actions → Build Ramo**, select a successful run, and download the artifact for your platform, such as `ramo-windows-amd64-v0.1`. The app title and the archive's `VERSION.txt` show the same version.
+
+Change [VERSION](cmd/ramo/VERSION) to bump the version. A tagged build uses the matching tag, such as `v0.1`.
 
 ## Windows (PowerShell)
 

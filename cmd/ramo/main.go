@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"gioui.org/app"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -74,6 +75,7 @@ type client struct {
 	status            git.Snapshot
 	tabCache          tabCache
 	refresh           autoRefresh
+	pullRequest       pullRequestBadge
 	lines             []string
 	notice            string
 	dismissNotice     widget.Clickable
@@ -140,7 +142,8 @@ func (c *client) runRepositoryAction(path string, action int, edit branchEdit, m
 	c.remoteOutcome = outcomeNeutral
 	c.publish.open = false
 	timeout := 30 * time.Second
-	if isRemoteAction(action) || module.action == git.AddSubmodule || module.action == git.UpdateSubmodule {
+	if isRemoteAction(action) || module.action == git.AddSubmodule ||
+		module.action == git.UpdateSubmodule || module.action == git.UpdateAllSubmodules {
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -219,13 +222,16 @@ func (c *client) update(g layout.Context) {
 		c.remoteOutcome = outcomeNeutral
 	}
 	defer func() {
-		if len(c.tabCache.results)+len(c.results)+len(c.previews)+len(c.picked)+len(c.refresh.results) > 0 {
+		if len(c.tabCache.results)+len(c.results)+len(c.previews)+len(c.picked)+len(c.refresh.results)+len(c.pullRequest.results) > 0 {
 			c.win.Invalidate()
 		}
 	}()
 	select {
 	case r := <-c.results:
 		c.busy = false
+		if r.action == reload || isRemoteAction(r.action) {
+			c.pullRequest.refresh()
+		}
 		if isRemoteAction(r.action) {
 			c.remoteReadyAt = g.Now.Add(time.Second)
 			c.remoteOutcome = outcomeSuccess
@@ -360,6 +366,8 @@ func (c *client) update(g layout.Context) {
 		}
 	case r := <-c.refresh.results:
 		c.applyRefresh(r, g.Now)
+	case r := <-c.pullRequest.results:
+		c.applyPullRequest(r, g.Now)
 	case t := <-c.tabCache.results:
 		if t.generation == c.generation {
 			c.tabCache.entries[c.view] = &t.data
@@ -398,6 +406,7 @@ func (c *client) update(g layout.Context) {
 		}
 	default:
 	}
+	c.updatePullRequest(g)
 	if wasBusy || c.busy {
 		// Discard clicks delivered before the disabled frame, including on completion.
 		for i := range c.buttons {
@@ -506,12 +515,16 @@ func (c *client) canCommit() bool {
 	return c.state.StagedCount > 0 && strings.TrimSpace(c.message.Text()) != ""
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("Ramo v" + appVersion())
+		return
+	}
 	go func() {
 		c := client{previews: make(chan preview, 2), theme: material.NewTheme(), results: make(chan result, 8), picked: make(chan selection, 1)}
 		c.readSettings()
 		c.theme.Face = "Segoe UI, Noto Sans, sans-serif"
 		c.setStartupRepo(os.Args[1:])
-		c.win.Option(app.Title("Ramo | Git"), app.Size(1120, 720), app.MinSize(900, 560))
+		c.win.Option(app.Title("Ramo v"+appVersion()), app.Size(1120, 720), app.MinSize(900, 560))
 		c.load("", reload)
 		var ops op.Ops
 		for {
@@ -526,6 +539,9 @@ func main() {
 				if c.refresh.cancel != nil {
 					c.refresh.cancel()
 				}
+				if c.pullRequest.cancel != nil {
+					c.pullRequest.cancel()
+				}
 				if e.Err != nil {
 					os.Exit(1)
 				}
@@ -534,6 +550,7 @@ func main() {
 				gtx := app.NewContext(&ops, e)
 				c.update(gtx)
 				c.scheduleRefresh(gtx)
+				c.schedulePullRequest(gtx)
 				c.draw(gtx)
 				e.Frame(gtx.Ops)
 			}

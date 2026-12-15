@@ -9,7 +9,7 @@ import (
 )
 
 func fileStatus(ctx context.Context, root, path string) (string, error) {
-	out, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", path)
+	out, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty", "--", path)
 	if err != nil {
 		return "", err
 	}
@@ -21,6 +21,15 @@ func fileStatus(ctx context.Context, root, path string) (string, error) {
 	switch code {
 	case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
 		return "", fmt.Errorf("Resolve the file's Git conflict first.")
+	}
+	if code != "??" {
+		index, err := run(ctx, root, "ls-files", "--stage", "--", path)
+		if err != nil {
+			return "", err
+		}
+		if strings.HasPrefix(index, "160000 ") {
+			return "", fmt.Errorf("Use Update in Submodules to restore the recorded commit, or open the submodule to stash its local files.")
+		}
 	}
 	return code, nil
 }
