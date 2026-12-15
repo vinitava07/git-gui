@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -200,12 +201,21 @@ func Toggle(ctx context.Context, s Snapshot, v View, paths []string) error {
 	return err
 }
 
+var ErrNothingStaged = errors.New("No staged changes to commit.")
+
 func Commit(ctx context.Context, root, message string) error {
 	message = strings.TrimSpace(message)
 	if message == "" {
 		return fmt.Errorf("Enter a commit message")
 	}
-	_, err := run(ctx, root, "commit", "-m", message)
+	staged, err := run(ctx, root, "diff", "--cached", "--name-only", "--no-renames", "--ita-invisible-in-index", "--ignore-submodules=none", "-z", "--")
+	if err != nil {
+		return err
+	}
+	if staged == "" {
+		return ErrNothingStaged
+	}
+	_, err = run(ctx, root, "commit", "-m", message)
 	return err
 }
 

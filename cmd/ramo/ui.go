@@ -38,8 +38,12 @@ func (c *client) sidebar(g ctx) dim {
 	if c.view == git.Staged {
 		action, title = "Unstage", "Staged files"
 	}
-	return vertical.Layout(g,
-		layout.Flexed(1, c.box(func(g ctx) dim {
+	commitLabel := fmt.Sprintf("Commit staged (%d)", s.StagedCount)
+	if s.StagedCount == 0 {
+		commitLabel = "No staged changes"
+	}
+	return c.commitFormSplit.layout(g, c.colors, layout.Vertical, .64, 155, 128,
+		c.box(func(g ctx) dim {
 			return vertical.Layout(g,
 				layout.Rigid(func(g ctx) dim {
 					return layout.Inset{Left: 4, Right: 4, Bottom: 4}.Layout(g, func(g ctx) dim {
@@ -53,11 +57,11 @@ func (c *client) sidebar(g ctx) dim {
 					}
 					return material.List(c.theme, &c.lists[0]).Layout(g, len(s.Files), c.file)
 				}), c.button(toggle, fmt.Sprintf("%s selected (%d)", action, len(c.marks.checked))))
-		})),
-		layout.Rigid(c.box(func(g ctx) dim {
+		}),
+		c.box(func(g ctx) dim {
 			return vertical.Layout(g, layout.Rigid(c.title("Commit message", 15, c.colors.ink)),
-				layout.Rigid(func(g ctx) dim {
-					g.Constraints.Min.X = g.Constraints.Max.X
+				layout.Flexed(1, func(g ctx) dim {
+					g.Constraints.Min = g.Constraints.Max
 					ed := material.Editor(c.theme, &c.message, "Describe your changes")
 					ed.TextSize = 14
 					ed.HintColor = rgb(c.colors.muted)
@@ -65,9 +69,9 @@ func (c *client) sidebar(g ctx) dim {
 					if g.Focused(&c.message) {
 						edge = c.colors.ink
 					}
-					return padding(0, 12, surface(c.colors.canvas, edge, 3, padding(12, 12, ed.Layout)))(g)
-				}), c.button(commit, fmt.Sprintf("Commit staged (%d)", s.StagedCount)))
-		})))
+					return padding(0, 6, surface(c.colors.canvas, edge, 3, padding(8, 8, ed.Layout)))(g)
+				}), c.button(commit, commitLabel))
+		}))
 }
 
 func (c *client) diffHeader(g ctx) dim {
@@ -213,9 +217,9 @@ func (c *client) draw(g ctx) {
 				if revisionTab(c.view) {
 					return c.revisionPanel(g)
 				}
-				return horizontal.Layout(g, layout.Flexed(.32, c.sidebar), layout.Flexed(.68, c.box(func(g ctx) dim {
+				return c.changesSplit.layout(g, c.colors, layout.Horizontal, .32, 215, 295, c.sidebar, c.box(func(g ctx) dim {
 					return vertical.Layout(g, layout.Rigid(c.diffHeader), layout.Flexed(1, c.diff))
-				})))
+				}))
 			}))
 	})(g)
 	if c.busy {

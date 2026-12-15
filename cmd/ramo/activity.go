@@ -34,6 +34,8 @@ func actionActivity(action int, view git.View, branchAction string) string {
 	switch action {
 	case fetchRemote:
 		return "Fetching from remote…"
+	case fetchAfterSwitch:
+		return "Branch switched. Fetching from remote…"
 	case pullRemote:
 		return "Pulling from upstream…"
 	case pushRemote:

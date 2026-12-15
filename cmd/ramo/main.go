@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"gioui.org/app"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -34,69 +35,74 @@ type selection struct {
 	err      error
 }
 type client struct {
-	light           bool
-	lastRepo        string
-	repositories    []string
-	library         repositoryMenu
-	fileMenu        fileMenu
-	startupFallback string
-	colors          palette
-	owner           uintptr
-	win             app.Window
-	theme           *material.Theme
-	dir             string
-	view            git.View
-	buttons         [16]widget.Clickable
-	remote          git.RemoteInfo
-	publish         publishMenu
-	revisions       revisionView
-	browser         branchBrowser
-	split           bool
-	pairs           []diffPair
-	numbers         []numbers
-	added, removed  int
-	items           []fileRow
-	marks           marks
-	previews        chan preview
-	generation      int
-	lists           [2]widget.List
-	message         widget.Editor
-	state           git.Snapshot
-	status          git.Snapshot
-	tabCache        tabCache
-	lines           []string
-	notice          string
-	dismissNotice   widget.Clickable
-	busy            bool
-	activity        string
-	remoteReadyAt   time.Time
-	remoteOutcome   operationOutcome
-	cancel          context.CancelFunc
-	results         chan result
-	picked          chan selection
+	light             bool
+	lastRepo          string
+	repositories      []string
+	library           repositoryMenu
+	fileMenu          fileMenu
+	startupFallback   string
+	colors            palette
+	owner             uintptr
+	win               app.Window
+	theme             *material.Theme
+	dir               string
+	view              git.View
+	buttons           [16]widget.Clickable
+	remote            git.RemoteInfo
+	publish           publishMenu
+	revisions         revisionView
+	browser           branchBrowser
+	split             bool
+	pairs             []diffPair
+	numbers           []numbers
+	added, removed    int
+	items             []fileRow
+	marks             marks
+	previews          chan preview
+	generation        int
+	lists             [2]widget.List
+	message           widget.Editor
+	changesSplit      paneSplit
+	commitFormSplit   paneSplit
+	revisionsSplit    paneSplit
+	revisionDiffSplit paneSplit
+	state             git.Snapshot
+	status            git.Snapshot
+	tabCache          tabCache
+	lines             []string
+	notice            string
+	dismissNotice     widget.Clickable
+	busy              bool
+	activity          string
+	remoteReadyAt     time.Time
+	remoteOutcome     operationOutcome
+	cancel            context.CancelFunc
+	results           chan result
+	picked            chan selection
 }
 
 const (
-	changeTheme   = 10
-	fetchRemote   = 11
-	pushRemote    = 13
-	stashes       = 14
-	committed     = 15
-	uncommit      = -9
-	publishRemote = -5
-	stashApply    = -6
-	stashPop      = -7
-	stashDrop     = -8
-	pullRemote    = 12
-	changeLayout  = 7
-	branches      = 8
-	selectAll     = 9
-	reload        = -1
-	stashFile     = -2
-	discardFile   = -3
-	openFile      = -4
-	toggle        = 5
-	commit        = 6
+	changeTheme      = 10
+	fetchRemote      = 11
+	pushRemote       = 13
+	stashes          = 14
+	committed        = 15
+	uncommit         = -9
+	fetchAfterSwitch = -10
+	publishRemote    = -5
+	stashApply       = -6
+	stashPop         = -7
+	stashDrop        = -8
+	pullRemote       = 12
+	changeLayout     = 7
+	branches         = 8
+	selectAll        = 9
+	reload           = -1
+	stashFile        = -2
+	discardFile      = -3
+	openFile         = -4
+	toggle           = 5
+	commit           = 6
 )
 
 func (c *client) load(path string, action int) {
@@ -149,7 +155,7 @@ func (c *client) runAction(path string, action int, edit branchEdit) {
 			err = git.DiscardFile(ctx, s.Root, target)
 		case action == openFile:
 			err = openWorkingFile(s.Root, path)
-		case action == fetchRemote:
+		case action == fetchRemote || action == fetchAfterSwitch:
 			err = git.Fetch(ctx, s.Root)
 		case action == pullRemote:
 			err = git.Pull(ctx, s.Root)
@@ -247,6 +253,8 @@ func (c *client) update(g layout.Context) {
 				}
 			case fetchRemote:
 				c.notice = "Fetch complete."
+			case fetchAfterSwitch:
+				c.notice = "Branch switched and fetch complete."
 			case pullRemote:
 				c.notice = "Pull complete."
 			case stashFile:
@@ -278,11 +286,19 @@ func (c *client) update(g layout.Context) {
 		tab := tabData{snapshot: r.data, revisions: r.revisions}
 		c.tabCache.entries[c.view] = &tab
 		c.applyTab(tab)
-		if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
+		if r.branchEdit.kind == "Switch" && r.err == nil && len(r.remote.Remotes) > 0 {
+			c.load(c.state.Selected, fetchAfterSwitch)
+			return
+		}
+		if errors.Is(r.err, git.ErrNothingStaged) {
+			c.notice = r.err.Error()
+		} else if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
 			c.notice = "Git operation failed."
 			switch r.action {
 			case fetchRemote:
 				c.notice = "Fetch failed."
+			case fetchAfterSwitch:
+				c.notice = "Branch switched. Automatic fetch failed."
 			case pullRemote:
 				c.notice = "Pull failed."
 			case pushRemote:
@@ -442,7 +458,6 @@ func main() {
 		c.theme.Face = "Segoe UI, Noto Sans, sans-serif"
 		c.setStartupRepo(os.Args[1:])
 		c.win.Option(app.Title("Ramo | Git"), app.Size(1120, 720), app.MinSize(900, 560))
-		c.message.SingleLine = true
 		c.load("", reload)
 		var ops op.Ops
 		for {

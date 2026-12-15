@@ -11,7 +11,7 @@ import (
 )
 
 func isRemoteAction(action int) bool {
-	return action == fetchRemote || action == pullRemote || action == pushRemote || action == publishRemote
+	return action == fetchRemote || action == fetchAfterSwitch || action == pullRemote || action == pushRemote || action == publishRemote
 }
 
 type publishMenu struct {

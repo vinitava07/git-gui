@@ -177,8 +177,8 @@ func (c *client) revisionPanel(g ctx) dim {
 	if c.view == git.Stashes {
 		title = "Stashes"
 	}
-	return horizontal.Layout(g,
-		layout.Flexed(.34, c.box(func(g ctx) dim {
+	return c.revisionsSplit.layout(g, c.colors, layout.Horizontal, .34, 200, 410,
+		c.box(func(g ctx) dim {
 			return vertical.Layout(g,
 				layout.Rigid(padding(4, 6, c.title(title, 15, c.colors.ink))),
 				layout.Flexed(1, func(g ctx) dim {
@@ -200,8 +200,8 @@ func (c *client) revisionPanel(g ctx) dim {
 						return c.revisionRow(g, &v.entries[i], entry.Subject, entry.Ref, entry == v.data.selected)
 					})
 				}))
-		})),
-		layout.Flexed(.66, c.box(c.revisionDetails)))
+		}),
+		c.box(c.revisionDetails))
 }
 
 func (c *client) revisionRow(g ctx, button *widget.Clickable, title, detail string, selected bool) dim {
@@ -244,8 +244,8 @@ func (c *client) revisionDetails(g ctx) dim {
 			if v.data.selected.ID == "" {
 				return dim{}
 			}
-			return horizontal.Layout(g,
-				layout.Flexed(.32, func(g ctx) dim {
+			return c.revisionDiffSplit.layout(g, c.colors, layout.Horizontal, .32, 145, 240,
+				func(g ctx) dim {
 					return vertical.Layout(g, layout.Rigid(padding(4, 4, c.title("Changed files", 13, c.colors.ink))),
 						layout.Flexed(1, func(g ctx) dim {
 							return material.List(c.theme, &v.fileList).Layout(g, len(v.files), func(g ctx, i int) dim {
@@ -253,8 +253,7 @@ func (c *client) revisionDetails(g ctx) dim {
 								return c.revisionRow(g, &v.files[i], file.Path, file.Code, file.Path == v.data.file)
 							})
 						}))
-				}),
-				layout.Flexed(.68, c.diff))
+				}, c.diff)
 		}))
 }
 

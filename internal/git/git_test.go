@@ -3,6 +3,7 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -87,6 +88,9 @@ func TestCommitSelected(t *testing.T) {
 	}
 	toggle(Changes)
 	toggle(Staged)
+	if err := Commit(ctx, dir, "Nothing staged before first commit"); !errors.Is(err, ErrNothingStaged) {
+		t.Fatalf("expected empty index error, got %v", err)
+	}
 	toggle(Changes)
 	if err := Commit(ctx, dir, "  "); err == nil {
 		t.Fatal("blank commit accepted")
@@ -96,6 +100,9 @@ func TestCommitSelected(t *testing.T) {
 	}
 	if s := Read(ctx, dir, History, ""); s.ChangedCount != 1 || s.StagedCount != 0 || !strings.Contains(s.Preview, "Add first sample") {
 		t.Fatal(s)
+	}
+	if err := Commit(ctx, dir, "Nothing staged after first commit"); !errors.Is(err, ErrNothingStaged) {
+		t.Fatalf("expected empty index error, got %v", err)
 	}
 	if out, err := run(ctx, dir, "ls-files"); err != nil || strings.TrimSpace(out) != selected {
 		t.Fatal(out, err)

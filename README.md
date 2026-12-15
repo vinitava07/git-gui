@@ -37,7 +37,7 @@ Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks f
 
 ## Sync and publish
 
-Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. **Pull** updates the checked-out branch from its configured upstream when Git can fast-forward. If the histories diverge, Ramo displays Git's error. Both actions use your existing Git credentials and refresh the repository view when finished.
+Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. Ramo also fetches automatically after switching branches in a repository with a configured remote. **Pull** updates the checked-out branch from its configured upstream when Git can fast-forward. If the histories diverge, Ramo displays Git's error. Both actions use your existing Git credentials and refresh the repository view when finished.
 
 Use **Push** to send the current branch to its configured upstream. For a branch without an upstream, choose **Publish…** and select a remote. Publishing sets the same-named remote branch as the upstream. Both operations use normal Git push checks.
 
