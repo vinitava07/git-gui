@@ -61,7 +61,7 @@ func TestCanBrowseWhileSubmodulesUpdate(t *testing.T) {
 	if c.busy || c.view != git.Staged || c.state.ChangedCount != 1 || c.state.Preview != emptyTabMessage(git.Staged) {
 		t.Fatal("operation completion should refresh the active tab without replacing it")
 	}
-	if c.notice != "All submodules updated to their recorded commits." {
+	if c.notice != "All submodules updated. Review parent changes." {
 		t.Fatalf("operation status should remain visible after navigation: %q", c.notice)
 	}
 }

@@ -12,9 +12,10 @@ import (
 )
 
 type Submodule struct {
-	Path        string
-	Revision    string
-	Initialized bool
+	Branch, configName string
+	Path               string
+	Revision           string
+	Initialized        bool
 }
 
 func Submodules(ctx context.Context, root string) ([]Submodule, error) {
@@ -51,7 +52,7 @@ func Submodules(ctx context.Context, root string) ([]Submodule, error) {
 		_, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(name), ".git"))
 		modules = append(modules, Submodule{Path: name, Revision: fields[1], Initialized: statErr == nil})
 	}
-	return modules, nil
+	return modules, moduleBranches(ctx, root, modules)
 }
 
 type SubmoduleAction int
@@ -63,6 +64,8 @@ const (
 	RemoveSubmodule
 	CleanSubmodule
 	UpdateAllSubmodules
+	SetSubmoduleBranch
+	RestoreSubmodule
 )
 
 func EditSubmodule(ctx context.Context, root string, action SubmoduleAction, name, remote string) error {
@@ -90,22 +93,18 @@ func EditSubmodule(ctx context.Context, root string, action SubmoduleAction, nam
 		return err
 	}
 	if action == UpdateAllSubmodules {
-		if len(modules) == 0 {
-			return nil
-		}
-		// Pass every path explicitly so submodule.active cannot skip a checkout.
-		args := []string{"update", "--init", "--checkout", "--recursive", "--"}
-		for _, module := range modules {
-			args = append(args, module.Path)
-		}
-		return runSubmodule(ctx, root, args...)
+		return updateModules(ctx, root, modules)
 	}
 	for _, module := range modules {
 		if module.Path != name {
 			continue
 		}
 		switch action {
+		case SetSubmoduleBranch:
+			return setModuleBranch(ctx, root, name, strings.TrimSpace(remote))
 		case UpdateSubmodule:
+			return updateModules(ctx, root, []Submodule{module})
+		case RestoreSubmodule:
 			return runSubmodule(ctx, root, "update", "--init", "--checkout", "--recursive", "--", name)
 		case SyncSubmodule:
 			return runSubmodule(ctx, root, "sync", "--recursive", "--", name)
@@ -227,7 +226,15 @@ func validSubmodulePath(name string) bool {
 }
 
 func runSubmodule(ctx context.Context, root string, args ...string) error {
-	options := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always", "-c", "protocol.ssh.allow=always", "submodule"}
+	return runModuleConfig(ctx, root, "", args...)
+}
+
+func runModuleConfig(ctx context.Context, root, config string, args ...string) error {
+	options := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.http.allow=always", "-c", "protocol.ssh.allow=always"}
+	if config != "" {
+		options = append(options, "-c", config)
+	}
+	options = append(options, "submodule")
 	_, err := run(ctx, root, append(options, args...)...)
 	return err
 }

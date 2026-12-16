@@ -70,7 +70,7 @@ Ramo uses your Git credential helper for GitHub.com. Private repositories requir
 
 ## Submodules
 
-Open **Submodules** to see each submodule's initialization state and the commit recorded in the parent repository's index. **Initialize** and **Update** check out the recorded commit and initialize nested submodules. **Update all** does this for every submodule. **Sync URL** copies URLs from `.gitmodules` into local Git configuration. **Open** switches Ramo to the initialized submodule repository.
+Open **Submodules** to see the tracking branch and the commit recorded in the parent's index. **Branch…** edits the working copy of `.gitmodules`. Enter a remote branch name without the remote prefix, use `.` for the parent's branch name, or clear the field to pin the checkout. **Update branch** fetches the configured remote branch and checks out its tip with detached HEAD. **Update all** follows configured branches and uses recorded commits for pinned modules. Nested checkouts use their recorded commits. **Restore recorded** returns to the parent's indexed commit without changing the tracking setting. Review and stage the submodule pointer and `.gitmodules` in the parent to share your changes. If the URL changed, use **Sync URL** before updating. **Open** switches Ramo to the initialized submodule repository.
 
 **Add submodule** accepts an HTTP, HTTPS, or SSH URL and an optional path. Git stages the new submodule and `.gitmodules` changes in the parent repository. **Remove** asks for confirmation before staging removal and refuses to remove a checkout containing local changes, untracked files, or ignored files. Review staged changes in the parent repository before committing.
 

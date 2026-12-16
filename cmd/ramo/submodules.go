@@ -22,6 +22,10 @@ func (e moduleEdit) progress() string {
 		return "Adding submodule…"
 	case git.UpdateSubmodule:
 		return "Updating submodule…"
+	case git.SetSubmoduleBranch:
+		return "Saving tracking branch…"
+	case git.RestoreSubmodule:
+		return "Restoring recorded commit…"
 	case git.UpdateAllSubmodules:
 		return "Updating all submodules…"
 	case git.SyncSubmodule:
@@ -38,9 +42,13 @@ func (e moduleEdit) completed() string {
 	case git.AddSubmodule:
 		return "Submodule added and staged."
 	case git.UpdateSubmodule:
-		return "Submodule updated to the recorded commit."
+		return "Submodule updated. Review parent changes."
+	case git.SetSubmoduleBranch:
+		return "Tracking saved in .gitmodules. Click Update to apply."
+	case git.RestoreSubmodule:
+		return "Recorded commit restored."
 	case git.UpdateAllSubmodules:
-		return "All submodules updated to their recorded commits."
+		return "All submodules updated. Review parent changes."
 	case git.SyncSubmodule:
 		return "Submodule URLs synced."
 	case git.CleanSubmodule:
@@ -56,22 +64,22 @@ type moduleData struct {
 }
 
 type moduleRow struct {
-	open, update, sync, clean, remove widget.Clickable
+	open, update, sync, clean, remove, branch, restore widget.Clickable
 }
 
 type moduleView struct {
-	data      moduleData
-	loading   bool
-	rows      []moduleRow
-	list      widget.List
-	err       error
-	adding    bool
-	pending   moduleEdit
-	url, path widget.Editor
-	add       widget.Clickable
-	updateAll widget.Clickable
-	confirm   widget.Clickable
-	cancel    widget.Clickable
+	data              moduleData
+	loading           bool
+	rows              []moduleRow
+	list              widget.List
+	err               error
+	adding            bool
+	pending           moduleEdit
+	url, path, branch widget.Editor
+	add               widget.Clickable
+	updateAll         widget.Clickable
+	confirm           widget.Clickable
+	cancel            widget.Clickable
 }
 
 func (v *moduleView) populate(data moduleData) {
@@ -120,7 +128,11 @@ func (c *client) updateSubmodules(g ctx) bool {
 					submit(moduleEdit{action: git.AddSubmodule, remote: remote, path: strings.TrimSpace(v.path.Text())})
 				}
 			} else {
-				submit(v.pending)
+				edit := v.pending
+				if edit.action == git.SetSubmoduleBranch {
+					edit.remote = strings.TrimSpace(v.branch.Text())
+				}
+				submit(edit)
 			}
 		}
 		return true
@@ -139,6 +151,12 @@ func (c *client) updateSubmodules(g ctx) bool {
 		switch {
 		case row.open.Clicked(g) && entry.Initialized:
 			c.openRepository(filepath.Join(c.state.Root, filepath.FromSlash(entry.Path)), "")
+		case row.branch.Clicked(g):
+			v.pending, v.err = moduleEdit{action: git.SetSubmoduleBranch, path: entry.Path}, nil
+			v.branch.SingleLine = true
+			v.branch.SetText(entry.Branch)
+		case row.restore.Clicked(g):
+			submit(moduleEdit{action: git.RestoreSubmodule, path: entry.Path})
 		case row.update.Clicked(g):
 			submit(moduleEdit{action: git.UpdateSubmodule, path: entry.Path})
 		case row.sync.Clicked(g) && entry.Initialized:
@@ -189,6 +207,15 @@ func (c *client) submodulePanel(g ctx) dim {
 					return padding(4, 8, c.label("Open a repository to view its submodules.", 13, c.colors.muted))(g)
 				case v.adding:
 					return c.submoduleAddForm(g)
+				case v.pending.action == git.SetSubmoduleBranch:
+					return vertical.Layout(g,
+						layout.Rigid(c.title("Tracking branch · "+v.pending.path, 15, c.colors.ink)),
+						layout.Rigid(padding(3, 6, c.label("Enter a branch without origin/. Use . to follow the parent branch.", 13, c.colors.muted))),
+						layout.Rigid(c.workflowField(&v.branch, "Leave empty to use the recorded commit")),
+						layout.Rigid(padding(3, 6, c.label("Save edits .gitmodules. Click Update afterwards to check out the revision.", 13, c.colors.muted))),
+						layout.Rigid(func(g ctx) dim {
+							return horizontal.Layout(g, button(&v.confirm, "Save branch", true), button(&v.cancel, "Cancel", true))
+						}))
 				case v.pending.action != 0:
 					title, label := "Remove "+v.pending.path+"?", "Remove submodule"
 					detail := "This removes the checkout and stages changes in the parent repository."
@@ -218,19 +245,30 @@ func (c *client) submodulePanel(g ctx) dim {
 					if entry.Initialized {
 						state, update = "Initialized", "Update"
 					}
+					tracking := "Pinned"
+					if entry.Branch != "" {
+						tracking = "Tracking " + entry.Branch
+						if entry.Branch == "." {
+							tracking = "Tracking parent branch"
+						}
+						update = "Update branch"
+					}
 					revision := entry.Revision[:min(12, len(entry.Revision))]
 					return surface(c.colors.panel, c.colors.border, 4, padding(8, 5, func(g ctx) dim {
-						return horizontal.Layout(g,
-							layout.Flexed(1, func(g ctx) dim {
-								return vertical.Layout(g,
-									layout.Rigid(c.title(entry.Path, 14, c.colors.ink)),
-									layout.Rigid(c.label(state+" · Recorded commit "+revision, 12, c.colors.muted)))
+						return vertical.Layout(g,
+							layout.Rigid(c.title(entry.Path, 14, c.colors.ink)),
+							layout.Rigid(c.label(tracking+" · "+state+" · Recorded commit "+revision, 12, c.colors.muted)),
+							layout.Rigid(func(g ctx) dim {
+								return horizontal.Layout(g,
+									button(&row.branch, "Branch…", true), button(&row.open, "Open", entry.Initialized),
+									button(&row.update, update, true),
+									button(&row.restore, "Restore recorded", entry.Initialized))
 							}),
-							button(&row.open, "Open", entry.Initialized),
-							button(&row.update, update, true),
-							button(&row.sync, "Sync URL", entry.Initialized),
-							button(&row.clean, "Clean local changes…", entry.Initialized),
-							button(&row.remove, "Remove…", true))
+							layout.Rigid(func(g ctx) dim {
+								return horizontal.Layout(g, button(&row.sync, "Sync URL", entry.Initialized),
+									button(&row.clean, "Clean local changes…", entry.Initialized),
+									button(&row.remove, "Remove…", true))
+							}))
 					}))(g)
 				})
 			}))
