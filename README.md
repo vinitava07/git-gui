@@ -40,6 +40,14 @@ Open **Committed** to inspect commits on the current branch that are absent from
 
 Select the latest eligible commit and choose **Uncommit latest…**. Ramo asks for confirmation, moves the branch back one commit, and opens **Staged**. Existing staged and unstaged edits are preserved. Review or unstage individual files, then edit the commit summary and commit again. The previous tip is recorded in `ORIG_HEAD`.
 
+## Merge, rebase, and cherry-pick
+
+Start with a clean working tree. Open **Branches** and right-click another local branch to merge it into the current branch or rebase the current branch onto it. Rebase rewrites commits. In **History** or **Commit graph**, select a commit and click **Cherry-pick** to apply it to the current branch. Review the confirmation before starting.
+
+When Git reports conflicts, click **Conflicts** in the warning bar. Select a file to see its combined diff. Choose a whole side or double-click to edit the file externally, save, then choose **Mark resolved** to stage your edits. During rebase, the base includes commits already replayed and the other side is the commit being replayed.
+
+Review **Staged** and choose **Continue** to finish the merge or resume the operation. **Abort** cancels an active merge, rebase, or cherry-pick and can discard resolution edits. Conflicts from stash application can also be resolved in this view. Git has no stash continuation step.
+
 ## Sync and publish
 
 Use **Fetch** to update remote-tracking refs from the default remote, typically `origin`. Fetch prunes references to branches deleted on that remote. After a branch switch, Ramo also fetches and fast-forwards the checked-out branch when it has an upstream. **Pull** performs a manual fast-forward update. If the upstream was deleted, the local branch remains and shows **Upstream missing**. If the histories diverge, Ramo displays Git's error.

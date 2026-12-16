@@ -35,12 +35,13 @@ func (c *client) commitGraphList(g ctx) dim {
 		if row.Refs != "" {
 			subject += "  ·  " + row.Refs
 		}
-		return button.Layout(g, surface(bg, 0, 3, padding(4, 0, func(g ctx) dim {
+		d := button.Layout(g, surface(bg, 0, 3, padding(4, 0, func(g ctx) dim {
 			return horizontal.Layout(g,
 				layout.Rigid(func(g ctx) dim { return c.drawGraphLanes(g, row, laneCount, selected) }),
 				layout.Flexed(1, padding(4, 0, c.label(subject, 13, c.colors.ink))),
 				layout.Rigid(c.label(entry.Ref, 11, c.colors.muted)))
 		})))
+		return c.commitTarget(g, i, d)
 	})
 }
 

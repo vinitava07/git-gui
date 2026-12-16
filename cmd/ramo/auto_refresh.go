@@ -80,7 +80,7 @@ func currentRefreshStamp(root, selected string) refreshStamp {
 }
 
 func fileTab(view git.View) bool {
-	return view == git.Changes || view == git.Staged
+	return view == git.Changes || view == git.Staged || view == git.Conflicts
 }
 
 // scheduleRefresh runs on the frame loop. Git work runs in a single worker.
@@ -162,7 +162,7 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 	if c.busy || c.fileMenu.open || r.generation != c.generation || r.status.Root == "" || r.status.Root != c.state.Root {
 		return
 	}
-	statusChanged := r.status.Branch != c.status.Branch || r.status.Initial != c.status.Initial ||
+	statusChanged := r.status.Operation != c.status.Operation || r.status.Branch != c.status.Branch || r.status.Initial != c.status.Initial ||
 		!slices.Equal(r.status.Files, c.status.Files)
 	if statusChanged {
 		c.tabCache.clear()
@@ -178,7 +178,7 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 		c.tabCache.clear()
 	}
 	if c.status.Branch != r.status.Branch {
-		c.reviewPositions = [2]reviewPosition{}
+		c.reviewPositions = [git.CommitGraphView + 1]reviewPosition{}
 	}
 	c.status = r.status
 	if !fileTab(c.view) {

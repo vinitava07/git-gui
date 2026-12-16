@@ -103,7 +103,7 @@ func (c *client) button(i action, s string) layout.FlexChild {
 				icon = buttonIcons[commit]
 			}
 		}
-		bg, fg, edge := uint32(c.colors.canvas), uint32(c.colors.ink), uint32(c.colors.border)
+		bg, fg, edge := c.colors.buttonFill, c.colors.ink, c.colors.buttonEdge
 		tab := i >= 2 && i <= 4 || i == stashes || i == committed || i == submodules
 		full := i == toggle || i == commit
 		gap := unit.Dp(8)
@@ -123,7 +123,7 @@ func (c *client) button(i action, s string) layout.FlexChild {
 			if i == commit {
 				bg, fg, edge = c.colors.ink, c.colors.panel, 0
 			} else {
-				bg, fg, edge = c.colors.raised, c.colors.ink, c.colors.border
+				bg, fg, edge = c.colors.buttonFill, c.colors.ink, c.colors.buttonEdge
 			}
 			if i == toggle && c.view == git.Staged {
 				icon = minusIcon
@@ -154,9 +154,21 @@ func (c *client) button(i action, s string) layout.FlexChild {
 			}
 		}
 		return layout.Inset{Left: gap}.Layout(g, func(g ctx) dim {
+			// Keep the toolbar stable across label and icon changes.
+			var width unit.Dp
+			switch i {
+			case changeLayout:
+				width = 132
+			case pushRemote:
+				width = 176
+			}
+			if width > 0 {
+				w := min(g.Dp(width), g.Constraints.Max.X)
+				g.Constraints.Min.X, g.Constraints.Max.X = w, w
+			}
 			return c.buttons[i].Layout(g, surface(bg, edge, 4, padding(11, 8, func(g ctx) dim {
 				return layout.Center.Layout(g, func(g ctx) dim {
-					parts := []layout.FlexChild{layout.Rigid(glyph(icon, 16, fg)), layout.Rigid(c.label("  "+s, 13, fg))}
+					parts := []layout.FlexChild{layout.Rigid(glyph(icon, 16, fg)), layout.Rigid(c.title("  "+s, 13, fg))}
 					if tab {
 						parts = []layout.FlexChild{layout.Rigid(c.title(s, 13, fg))}
 					}

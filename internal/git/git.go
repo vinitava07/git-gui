@@ -21,6 +21,7 @@ const (
 	Stashes
 	Committed
 	SubmoduleView
+	Conflicts
 	CommitGraphView
 )
 
@@ -93,6 +94,8 @@ func runInput(ctx context.Context, dir, input string, args ...string) (string, e
 
 type File struct{ Code, Path string }
 type Snapshot struct {
+	Conflicts                              int
+	Operation                              string
 	Root, Branch, Preview, Selected, Error string
 	Files                                  []File
 	StagedCount, ChangedCount              int
@@ -117,7 +120,7 @@ func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 		return Snapshot{Error: err.Error()}
 	}
 	head, records, _ := strings.Cut(state, "\x00")
-	s := Snapshot{Root: root, Branch: strings.TrimPrefix(head, "## ")}
+	s := Snapshot{Root: root, Operation: operationAt(root), Branch: strings.TrimPrefix(head, "## ")}
 	// Git reports divergence in the status header, e.g. [ahead 2, behind 1].
 	if _, track, ok := strings.Cut(head, " ["); ok {
 		for part := range strings.SplitSeq(strings.TrimSuffix(track, "]"), ", ") {
@@ -137,6 +140,11 @@ func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 	s.Initial = strings.HasPrefix(s.Branch, "No commits yet on ") || strings.HasPrefix(s.Branch, "Initial commit on ")
 	for _, record := range strings.Split(records, "\x00") {
 		if len(record) < 4 {
+			continue
+		}
+		if (File{Code: record[:2]}).Conflicted() {
+			s.Conflicts++
+			s.Files = append(s.Files, File{record[:2], record[3:]})
 			continue
 		}
 		x, y := record[0], record[1]
@@ -159,7 +167,10 @@ func (s Snapshot) ForView(v View, selected string) Snapshot {
 	s.Files = nil
 	for _, file := range files {
 		x, y := file.Code[0], file.Code[1]
-		if v == Changes && y != ' ' || v == Staged && x != ' ' && x != '?' {
+		if file.Conflicted() && v != Conflicts {
+			continue
+		}
+		if v == Conflicts && file.Conflicted() || v == Changes && y != ' ' || v == Staged && x != ' ' && x != '?' {
 			s.Files = append(s.Files, file)
 			if file.Path == selected {
 				s.Selected = selected

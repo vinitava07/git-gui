@@ -39,7 +39,7 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path strin
 		if view == git.Stashes || !status.Initial {
 			data.revisions = readRevisions(ctx, status.Root, view, previous, file)
 		}
-	case git.Changes, git.Staged:
+	case git.Changes, git.Staged, git.Conflicts:
 		if data.snapshot.Selected != "" {
 			data.snapshot.Preview = git.Preview(ctx, data.snapshot, view)
 		} else {
@@ -50,6 +50,9 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path strin
 }
 
 func emptyTabMessage(view git.View) string {
+	if view == git.Conflicts {
+		return "No unresolved files. Review Staged before continuing."
+	}
 	if view == git.Staged {
 		return "No staged changes. Check files in Changes and click Stage selected."
 	}
@@ -160,7 +163,7 @@ func (c *client) switchTab(view git.View) {
 	if status.Root == "" {
 		return
 	}
-	if view == git.Changes || view == git.Staged {
+	if fileTab(view) {
 		if c.state.Selected == "" {
 			c.setLines(emptyTabMessage(view))
 			return
