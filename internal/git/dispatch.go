@@ -2,8 +2,8 @@ package git
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 
@@ -76,15 +76,20 @@ func (a githubAPI) dispatchForm(ctx context.Context, repo, path, ref string) (Di
 	if !ok || strings.Contains(name, "/") || name == ".." || name == "." || name == "" {
 		return DispatchForm{}, fmt.Errorf("Workflow file unavailable.")
 	}
-	var file struct{ Content string }
-	if err := a.get(ctx, repo+"/contents/.github/workflows/"+url.PathEscape(name), url.Values{"ref": {ref}}, &file); err != nil {
-		return DispatchForm{}, err
-	}
-	raw, err := base64.StdEncoding.DecodeString(file.Content)
-	if err != nil {
-		return DispatchForm{}, err
-	}
-	form, err := parseDispatch(raw)
+	var form DispatchForm
+	endpoint := repo + "/contents/.github/workflows/" + url.PathEscape(name)
+	err := a.readContent(ctx, endpoint, url.Values{"ref": {ref}}, "application/vnd.github.raw+json", func(body io.Reader) error {
+		const maxSize = 1 << 20
+		raw, err := io.ReadAll(io.LimitReader(body, maxSize+1))
+		if err != nil {
+			return err
+		}
+		if len(raw) > maxSize {
+			return fmt.Errorf("Workflow file exceeds 1 MiB.")
+		}
+		form, err = parseDispatch(raw)
+		return err
+	})
 	if err != nil {
 		return DispatchForm{}, err
 	}

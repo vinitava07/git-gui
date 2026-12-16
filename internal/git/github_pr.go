@@ -126,6 +126,12 @@ type githubStatusError int
 func (e githubStatusError) Error() string { return fmt.Sprintf("GitHub returned HTTP %d.", e) }
 
 func (a githubAPI) get(ctx context.Context, path string, query url.Values, data any) error {
+	return a.readContent(ctx, path, query, "application/vnd.github+json", func(body io.Reader) error {
+		return json.NewDecoder(io.LimitReader(body, 8<<20)).Decode(data)
+	})
+}
+
+func (a githubAPI) readContent(ctx context.Context, path string, query url.Values, accept string, read func(io.Reader) error) error {
 	address := a.base + "/repos/" + path
 	if query != nil {
 		address += "?" + query.Encode()
@@ -135,6 +141,7 @@ func (a githubAPI) get(ctx context.Context, path string, query url.Values, data 
 		return err
 	}
 	a.authorize(req)
+	req.Header.Set("Accept", accept)
 	response, err := a.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("Could not reach GitHub.")
@@ -143,7 +150,7 @@ func (a githubAPI) get(ctx context.Context, path string, query url.Values, data 
 	if response.StatusCode != http.StatusOK {
 		return githubStatusError(response.StatusCode)
 	}
-	return json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(data)
+	return read(response.Body)
 }
 
 func (a githubAPI) authorize(req *http.Request) {
