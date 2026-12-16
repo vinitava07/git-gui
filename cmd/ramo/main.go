@@ -218,7 +218,7 @@ func (c *client) update(g layout.Context) {
 			c.browser.close()
 			c.library.close()
 			c.fileMenu.open = false
-			if c.remote.Branch != "" && len(c.remote.Remotes) > 0 {
+			if c.canPush() {
 				if c.remote.Upstream != "" {
 					c.load(c.state.Selected, pushRemote)
 				} else {

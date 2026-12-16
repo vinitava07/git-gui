@@ -114,11 +114,17 @@ func TestPublishSwitchHistoryAndStashes(t *testing.T) {
 	}
 	write("next")
 	save("Update notes")
+	if status := ReadStatus(ctx, repo); status.Ahead != 1 || status.Behind != 0 {
+		t.Fatalf("expected one outgoing commit, got %+v", status)
+	}
 	if err := Push(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
 	if must(remote, "rev-parse", "main") != must(repo, "rev-parse", "HEAD") {
 		t.Fatal("push did not update remote")
+	}
+	if status := ReadStatus(ctx, repo); status.Error != "" || status.Ahead != 0 || status.Behind != 0 {
+		t.Fatalf("expected synchronized branch after push, got %+v", status)
 	}
 	must(repo, "branch", "topic")
 	must(repo, "push", "origin", "topic")

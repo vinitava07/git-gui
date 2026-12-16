@@ -70,9 +70,9 @@ Open **Stashes**, select an entry, then select a tracked or untracked file to pr
 
 ## Download a build
 
-Open **Actions → Build Ramo**, select a successful run, and download the artifact for your platform, such as `ramo-windows-amd64-v0.1`. The app title and the archive's `VERSION.txt` show the same version.
+Open **Actions → Build Ramo**, select a successful run, and download the artifact for your platform, such as `ramo-windows-amd64-v0.43`. The app title, `--version`, and the archive's `VERSION.txt` show the same version.
 
-Change [VERSION](cmd/ramo/VERSION) to bump the version. A tagged build uses the matching tag, such as `v0.1`.
+Local builds use [VERSION](cmd/ramo/VERSION). Each new **Build Ramo** workflow run adds its run number to the base minor version. With base `0.1`, runs 42 and 43 produce `0.43` and `0.44`. Windows and Linux share the same version. Manual and tag builds use the same counter. Retrying a run keeps its version, and failed or canceled runs can leave gaps.
 
 ## Windows (PowerShell)
 

@@ -7,9 +7,16 @@ if [[ ! "$base" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   exit 1
 fi
 
-if [[ "${GITHUB_REF_TYPE:-}" == tag && "${GITHUB_REF_NAME:-}" != "v$base" ]]; then
-  printf 'Build tag %s must match v%s\n' "${GITHUB_REF_NAME:-}" "$base" >&2
+if [[ $# == 0 ]]; then
+  printf '%s\n' "$base"
+  exit 0
+fi
+
+if [[ ! "$1" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Expected a positive workflow run number, got %s\n' "$1" >&2
   exit 1
 fi
 
-printf '%s\n' "$base"
+major=${base%.*}
+minor=${base#*.}
+printf '%s.%d\n' "$major" "$((minor + $1))"

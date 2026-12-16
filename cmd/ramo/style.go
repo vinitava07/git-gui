@@ -93,6 +93,16 @@ func busyToolbarAction(i action) bool {
 func (c *client) button(i action, s string) layout.FlexChild {
 	return layout.Rigid(func(g ctx) dim {
 		icon := buttonIcons[i]
+		if i == pushRemote && c.remote.Upstream != "" && !c.canPush() {
+			switch {
+			case c.status.Ahead > 0:
+				icon = branchIcon
+			case c.status.Behind > 0:
+				icon = buttonIcons[pullRemote]
+			default:
+				icon = buttonIcons[commit]
+			}
+		}
 		bg, fg, edge := uint32(c.colors.canvas), uint32(c.colors.ink), uint32(c.colors.border)
 		tab := i >= 2 && i <= 4 || i == stashes || i == committed || i == submodules
 		full := i == toggle || i == commit
@@ -119,10 +129,13 @@ func (c *client) button(i action, s string) layout.FlexChild {
 				icon = minusIcon
 			}
 		}
+		if i == pushRemote && c.status.Ahead > 0 && c.remote.Upstream != "" {
+			bg, fg, edge = c.colors.addBG, c.colors.added, c.colors.added
+		}
 		remote := isRemoteAction(i)
 		disabled := (c.busy && busyToolbarAction(i)) ||
 			(remote && (c.state.Root == "" || g.Now.Before(c.remoteReadyAt))) ||
-			(i == pushRemote && (c.remote.Branch == "" || len(c.remote.Remotes) == 0)) ||
+			(i == pushRemote && !c.canPush()) ||
 			((i == stashes || i == branches) && c.state.Root == "") ||
 			(i == commit && !c.canCommit()) ||
 			(i == toggle && len(c.marks.checked) == 0)

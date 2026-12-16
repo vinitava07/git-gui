@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 
 	"gioui.org/io/key"
@@ -31,11 +32,30 @@ func (m *publishMenu) show(remotes []string) {
 	m.list.Axis = layout.Vertical
 }
 
+func (c *client) canPush() bool {
+	if c.state.Root == "" || c.status.Initial || c.remote.Branch == "" || len(c.remote.Remotes) == 0 {
+		return false
+	}
+	return c.remote.Upstream == "" || (c.status.Ahead > 0 && c.status.Behind == 0)
+}
+
 func (c *client) pushLabel() string {
-	if c.remote.Branch != "" && c.remote.Upstream == "" {
+	if c.remote.Branch == "" || c.status.Initial || len(c.remote.Remotes) == 0 {
+		return "Push"
+	}
+	if c.remote.Upstream == "" {
 		return "Publish…"
 	}
-	return "Push"
+	if c.status.Ahead > 0 && c.status.Behind > 0 {
+		return fmt.Sprintf("Diverged ↑%d ↓%d", c.status.Ahead, c.status.Behind)
+	}
+	if c.status.Ahead > 0 {
+		return fmt.Sprintf("Push (%d)", c.status.Ahead)
+	}
+	if c.status.Behind > 0 {
+		return fmt.Sprintf("Behind by %d", c.status.Behind)
+	}
+	return "Up to date"
 }
 
 func (c *client) updatePublish(g ctx) bool {

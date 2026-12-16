@@ -42,7 +42,9 @@ jobs:
       - name: Set build version
         shell: bash
         run: |
-          version=$(bash scripts/build-version.sh)
+          version=$(bash scripts/build-version.sh "$GITHUB_RUN_NUMBER")
+          # Both platforms embed this file in the executable at compile time.
+          printf '%s\n' "$version" > cmd/ramo/VERSION
           printf 'RAMO_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
           mkdir -p dist
           printf 'Ramo v%s\n' "$version" > dist/VERSION.txt

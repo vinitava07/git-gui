@@ -12,6 +12,25 @@ import (
 	"ramo/internal/git"
 )
 
+func TestPushIndicator(t *testing.T) {
+	c := client{state: git.Snapshot{Root: "repo"}, remote: git.RemoteInfo{Branch: "main", Upstream: "origin/main", Remotes: []string{"origin"}}}
+	for _, tc := range []struct {
+		ahead, behind int
+		label         string
+		enabled       bool
+	}{
+		{0, 0, "Up to date", false},
+		{2, 0, "Push (2)", true},
+		{0, 1, "Behind by 1", false},
+		{2, 1, "Diverged ↑2 ↓1", false},
+	} {
+		c.status = git.Snapshot{Ahead: tc.ahead, Behind: tc.behind, StagedCount: 3}
+		if c.pushLabel() != tc.label || c.canPush() != tc.enabled {
+			t.Errorf("expected %+v, got %q enabled=%v", tc, c.pushLabel(), c.canPush())
+		}
+	}
+}
+
 func TestCanBrowseWhileSubmodulesUpdate(t *testing.T) {
 	operation, cancel := context.WithCancel(context.Background())
 	defer cancel()

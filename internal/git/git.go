@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -95,6 +96,7 @@ type Snapshot struct {
 	Root, Branch, Preview, Selected, Error string
 	Files                                  []File
 	StagedCount, ChangedCount              int
+	Ahead, Behind                          int
 	Initial                                bool
 }
 
@@ -110,12 +112,28 @@ func ReadStatus(ctx context.Context, dir string) Snapshot {
 
 func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 	// The parent tracks a submodule's commit. Its working files belong to the submodule.
-	state, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
+	state, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--ahead-behind", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
 	if err != nil {
 		return Snapshot{Error: err.Error()}
 	}
 	head, records, _ := strings.Cut(state, "\x00")
 	s := Snapshot{Root: root, Branch: strings.TrimPrefix(head, "## ")}
+	// Git reports divergence in the status header, e.g. [ahead 2, behind 1].
+	if _, track, ok := strings.Cut(head, " ["); ok {
+		for part := range strings.SplitSeq(strings.TrimSuffix(track, "]"), ", ") {
+			direction, value, _ := strings.Cut(part, " ")
+			count, err := strconv.Atoi(value)
+			if err != nil || count < 0 {
+				continue
+			}
+			switch direction {
+			case "ahead":
+				s.Ahead = count
+			case "behind":
+				s.Behind = count
+			}
+		}
+	}
 	s.Initial = strings.HasPrefix(s.Branch, "No commits yet on ") || strings.HasPrefix(s.Branch, "Initial commit on ")
 	for _, record := range strings.Split(records, "\x00") {
 		if len(record) < 4 {
