@@ -35,6 +35,7 @@ type actionsCacheEntry struct {
 }
 
 type actionsPanel struct {
+	form                                                     dispatchState
 	contextRun                                               git.ActionRun
 	contextCancel, contextRerun, contextFailed, contextClose widget.Clickable
 	root, branch, repo, mode, message                        string
@@ -66,6 +67,7 @@ func (c *client) syncActions(g ctx) {
 		if a.cancelRequest != nil {
 			a.cancelRequest()
 		}
+		a.resetForm()
 		*a = actionsPanel{root: c.state.Root, branch: branch, mode: "runs", page: 1, results: make(chan actionsResponse, 1)}
 		a.list.Axis = layout.Vertical
 		a.detailList.Axis = layout.Vertical
@@ -105,6 +107,14 @@ func (c *client) syncActions(g ctx) {
 	}
 	if c.view != git.ActionsView || a.root == "" || a.cancelRequest != nil || a.prompt != "" || a.contextRun.ID != 0 || a.logs != nil {
 		return
+	}
+	if a.mode == "workflows" && a.workflow.ID != 0 {
+		for {
+			if _, ok := a.ref.Update(g); !ok {
+				break
+			}
+		}
+		c.syncForm(g)
 	}
 	if a.next.IsZero() || !g.Now.Before(a.next) {
 		c.loadActionsPage(g, a.mode, a.page, false)
@@ -308,6 +318,10 @@ func (c *client) updateActions(g ctx) {
 	case a.nextPage.Clicked(g) && page*50 < a.total:
 		page++
 	case a.refresh.Clicked(g):
+		if a.mode == "workflows" {
+			a.resetForm()
+			clear(a.form.cache)
+		}
 		force = true
 	default:
 		mode = ""
@@ -317,7 +331,7 @@ func (c *client) updateActions(g ctx) {
 		if mode != a.mode || page != a.page {
 			a.run = git.ActionRun{}
 			a.workflow = git.Workflow{}
-			a.inputs.SetText("")
+			a.resetForm()
 		}
 		c.loadActionsPage(g, mode, page, force)
 		return
@@ -328,8 +342,11 @@ func (c *client) updateActions(g ctx) {
 		}
 		a.detailList.Position = layout.Position{}
 		if a.mode == "workflows" {
-			a.workflow = a.workflows[i]
-			a.inputs.SetText("")
+			if a.workflow.ID != a.workflows[i].ID {
+				a.workflow = a.workflows[i]
+				a.resetForm()
+				c.syncForm(g)
+			}
 		} else {
 			c.selectActionRun(a.runs[i])
 		}
@@ -342,7 +359,11 @@ func (c *client) updateActions(g ctx) {
 		}
 		if a.dispatch.Clicked(g) && w.State == "active" && strings.TrimSpace(a.ref.Text()) != "" {
 			ref := strings.TrimSpace(a.ref.Text())
-			a.pending = git.ActionsRequest{Kind: "dispatch", ID: w.ID, Ref: ref, Inputs: a.inputs.Text()}
+			inputs, problem := a.dispatchValues()
+			if problem != "" {
+				return
+			}
+			a.pending = git.ActionsRequest{Kind: "dispatch", ID: w.ID, Ref: ref, Inputs: inputs}
 			a.prompt = fmt.Sprintf("Run %s on %s in %s?", w.Name, ref, a.repo)
 		} else if a.toggle.Clicked(g) {
 			verb := "enable"

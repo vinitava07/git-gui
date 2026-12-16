@@ -64,7 +64,7 @@ For a GitHub branch, the status bar shows whether it has an open pull request an
 
 Open **Actions → Runs** to inspect the GitHub repository associated with the current branch. Select a run to see jobs and artifacts. **View logs** previews up to 2 MiB of a completed job's log. **Download ZIP** saves an artifact in a folder you choose. Right-click a run for cancellation or rerun options. Run history refreshes every five minutes while open and shortly after a manual workflow launch. The workflow list is cached in memory for 24 hours. **Refresh** updates the current list immediately.
 
-Under **Actions → Workflows**, select a workflow, enter a branch or tag, and supply optional inputs as a JSON object such as `{"environment":"staging"}`. Manual runs require `workflow_dispatch`. You can also enable or disable a workflow for the repository. Ramo asks for confirmation before sending changes to GitHub.
+Under **Actions → Workflows**, select a workflow and enter a branch or tag. Ramo reads its `workflow_dispatch` fields, fills in defaults, and shows choices and checkboxes. Refresh reloads the cached definitions. If the workflow file is unavailable, you can enter JSON manually. You can also enable or disable a workflow for the repository. Ramo asks for confirmation before sending changes to GitHub.
 
 Ramo uses your Git credential helper for GitHub.com. Private repositories require Actions read access. Starting, canceling, rerunning, enabling, or disabling workflows requires Actions write access.
 

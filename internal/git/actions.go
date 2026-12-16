@@ -39,11 +39,13 @@ type Artifact struct {
 	Size    int64 `json:"size_in_bytes"`
 }
 type ActionsRequest struct {
+	Path                            string
 	Kind, Repo, Ref, Inputs, Folder string
 	ID                              int64
 	Page                            int
 }
 type ActionsResult struct {
+	Form                 DispatchForm `json:"-"`
 	Repo, Ref, Log, File string
 	Runs                 []ActionRun `json:"workflow_runs"`
 	Workflows            []Workflow
@@ -83,6 +85,10 @@ func (a githubAPI) actions(ctx context.Context, repo string, q ActionsRequest) (
 	if q.Kind == "runs" || q.Kind == "workflows" {
 		err := a.get(ctx, base+q.Kind, page, &result)
 		return result, err
+	}
+	if q.Kind == "inputs" {
+		form, err := a.dispatchForm(ctx, repo, q.Path, q.Ref)
+		return ActionsResult{Form: form}, err
 	}
 	if q.ID <= 0 {
 		return result, fmt.Errorf("Select a workflow or run first.")

@@ -4,6 +4,8 @@ go 1.24.0
 
 require gioui.org v0.10.3
 
+require go.yaml.in/yaml/v3 v3.0.4
+
 require (
 	gioui.org/shader v1.0.9 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect

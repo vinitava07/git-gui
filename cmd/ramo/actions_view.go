@@ -226,12 +226,18 @@ func (c *client) actionDetails(g ctx) dim {
 			layout.Rigid(padding(3, 6, c.label(w.Path, 12, c.colors.muted))),
 			layout.Rigid(c.title("Branch or tag", 13, c.colors.ink)),
 			layout.Rigid(c.workflowField(&a.ref, "main")),
-			layout.Rigid(c.title("Workflow inputs · optional JSON object", 13, c.colors.ink)),
-			layout.Rigid(c.workflowField(&a.inputs, `{"environment":"staging"}`)),
-			layout.Rigid(padding(3, 6, c.label("Manual runs require workflow_dispatch.", 13, c.colors.muted))),
+			layout.Flexed(1, c.dispatchInputs),
 			layout.Rigid(func(g ctx) dim {
+				_, problem := a.dispatchValues()
+				if problem == "" || !a.form.manual {
+					return dim{}
+				}
+				return c.label(problem, 13, c.colors.removed)(g)
+			}),
+			layout.Rigid(func(g ctx) dim {
+				_, problem := a.dispatchValues()
 				return horizontal.Layout(g,
-					layout.Rigid(c.actionPrimary(&a.dispatch, "Review and run…", ready && w.State == "active" && strings.TrimSpace(a.ref.Text()) != "")),
+					layout.Rigid(c.actionPrimary(&a.dispatch, "Review and run…", ready && problem == "" && w.State == "active" && strings.TrimSpace(a.ref.Text()) != "")),
 					layout.Rigid(c.branchButton(&a.toggle, toggle+"…", ready)))
 			}))
 	}
