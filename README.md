@@ -60,6 +60,14 @@ Use **Fetch** to update remote-tracking refs from the default remote, typically 
 
 For a GitHub branch, the status bar shows whether it has an open pull request and summarizes GitHub Actions workflows triggered by that PR's latest pushed commit. Click the PR number to open it in your browser. Ramo checks about every two minutes and after remote operations. Private repositories require a GitHub credential in your Git credential helper with access to the repository and its Actions runs.
 
+## GitHub Actions
+
+Open **Actions → Runs** to inspect the GitHub repository associated with the current branch. Select a run to see jobs and artifacts. **View logs** previews up to 2 MiB of a completed job's log. **Download ZIP** saves an artifact in a folder you choose. Right-click a run for cancellation or rerun options. Run history refreshes every five minutes while open and shortly after a manual workflow launch. The workflow list is cached in memory for 24 hours. **Refresh** updates the current list immediately.
+
+Under **Actions → Workflows**, select a workflow, enter a branch or tag, and supply optional inputs as a JSON object such as `{"environment":"staging"}`. Manual runs require `workflow_dispatch`. You can also enable or disable a workflow for the repository. Ramo asks for confirmation before sending changes to GitHub.
+
+Ramo uses your Git credential helper for GitHub.com. Private repositories require Actions read access. Starting, canceling, rerunning, enabling, or disabling workflows requires Actions write access.
+
 ## Submodules
 
 Open **Submodules** to see each submodule's initialization state and the commit recorded in the parent repository's index. **Initialize** and **Update** check out the recorded commit and initialize nested submodules. **Update all** does this for every submodule. **Sync URL** copies URLs from `.gitmodules` into local Git configuration. **Open** switches Ramo to the initialized submodule repository.

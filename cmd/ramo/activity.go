@@ -117,10 +117,13 @@ func (c *client) activityBar(g ctx) dim {
 		size := g.Constraints.Constrain(image.Pt(g.Constraints.Max.X, g.Dp(38)))
 		g.Constraints = layout.Exact(size)
 		if message == "" {
-			return layout.E.Layout(g, c.pullRequestStatus)
+			return layout.E.Layout(g, func(g ctx) dim {
+				g.Constraints.Min.Y = 0
+				return c.pullRequestStatus(g)
+			})
 		}
 		return surface(bg, c.colors.border, 4, padding(12, 0, func(g ctx) dim {
-			return layout.W.Layout(g, func(g ctx) dim {
+			return layout.Center.Layout(g, func(g ctx) dim {
 				g.Constraints.Min.X = g.Constraints.Max.X
 				return horizontal.Layout(g,
 					layout.Rigid(func(g ctx) dim {

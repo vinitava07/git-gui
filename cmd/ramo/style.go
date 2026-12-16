@@ -41,7 +41,7 @@ var (
 		symbol(icons.ActionCompareArrows), symbol(icons.ActionDoneAll), symbol(icons.ActionHistory),
 		symbol(icons.ContentAdd), symbol(icons.ActionDone), symbol(icons.ActionViewWeek), branchIcon,
 		nil, nil, symbol(icons.NavigationRefresh), symbol(icons.FileFileDownload), symbol(icons.FileFileUpload), symbol(icons.ActionHistory),
-		symbol(icons.ActionHistory), branchIcon,
+		symbol(icons.ActionHistory), branchIcon, symbol(icons.AVPlayArrow),
 	}
 )
 
@@ -104,14 +104,14 @@ func (c *client) button(i action, s string) layout.FlexChild {
 			}
 		}
 		bg, fg, edge := c.colors.buttonFill, c.colors.ink, c.colors.buttonEdge
-		tab := i >= 2 && i <= 4 || i == stashes || i == committed || i == submodules
+		tab := i >= 2 && i <= 4 || i == stashes || i == committed || i == submodules || i == actionsTab
 		full := i == toggle || i == commit
 		gap := unit.Dp(8)
 		if tab {
 			bg, fg, edge = c.colors.canvas, c.colors.muted, 0
 			gap = 2
 		}
-		if (i == 0 && c.library.open) || (c.view <= git.History && i == action(c.view)+2) || (c.view == git.CommitGraphView && i == 4) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
+		if (i == actionsTab && c.view == git.ActionsView) || (i == 0 && c.library.open) || (c.view <= git.History && i == action(c.view)+2) || (c.view == git.CommitGraphView && i == 4) || (c.view == git.Stashes && i == stashes) || (c.view == git.Committed && i == committed) || (c.view == git.SubmoduleView && i == submodules) || (c.browser.open && i == branches) {
 			bg, fg = c.colors.selected, c.colors.ink
 		}
 		if i == changeLayout && c.split {
@@ -214,7 +214,7 @@ func (c *client) tabs(g ctx) dim {
 			c.button(submodules, "Submodules"), divider,
 			c.button(4, "History"), divider,
 			c.button(committed, "Committed"), divider,
-			c.button(stashes, "Stashes"),
+			c.button(stashes, "Stashes"), divider, c.button(actionsTab, "Actions"),
 			layout.Flexed(1, func(g ctx) dim { return dim{Size: image.Pt(g.Constraints.Max.X, 0)} }),
 			c.button(branches, c.branchTitle()))
 	})

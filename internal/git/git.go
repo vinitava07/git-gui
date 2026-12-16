@@ -22,6 +22,7 @@ const (
 	Committed
 	SubmoduleView
 	Conflicts
+	ActionsView
 	CommitGraphView
 )
 

@@ -41,6 +41,8 @@ type selection struct {
 	err      error
 }
 type client struct {
+	actionCache              map[actionsCacheKey]actionsCacheEntry
+	actions                  actionsPanel
 	profiles                 profileManager
 	search                   fileSearch
 	integration              integrationUI
@@ -56,7 +58,7 @@ type client struct {
 	theme                    *material.Theme
 	dir                      string
 	view                     git.View
-	buttons                  [17]widget.Clickable
+	buttons                  [18]widget.Clickable
 	remote                   git.RemoteInfo
 	publish                  publishMenu
 	revisions                revisionView
@@ -110,6 +112,7 @@ const (
 	stashes                     = 14
 	committed                   = 15
 	submodules                  = 16
+	actionsTab                  = 17
 	uncommit                    = -9
 	syncAfterSwitch             = -10
 	syncAfterStashSwitch        = -11
@@ -196,6 +199,7 @@ func (c *client) update(g layout.Context) {
 		}
 	default:
 	}
+	c.syncActions(g)
 	if c.updateProfiles(g) {
 		return
 	}
@@ -239,6 +243,9 @@ func (c *client) update(g layout.Context) {
 					c.publish.show(c.remote.Remotes)
 				}
 			}
+		case actionsTab:
+			c.switchTab(git.ActionsView)
+			c.syncActions(g)
 		case committed:
 			c.switchTab(git.Committed)
 		case submodules:
@@ -299,6 +306,10 @@ func (c *client) update(g layout.Context) {
 		c.updateRevisions(g, actionsBlocked) || (!actionsBlocked && c.updateSubmodules(g)) {
 		return
 	}
+	if c.view == git.ActionsView {
+		c.updateActions(g)
+		return
+	}
 	first, end := c.visibleFileRows()
 	for row := first; row < end; row++ {
 		i := c.fileIndex(row)
@@ -341,6 +352,9 @@ func main() {
 				c.owner = windowHandle(e)
 				setWindowIcon(c.owner)
 			case app.DestroyEvent:
+				if c.actions.cancelRequest != nil {
+					c.actions.cancelRequest()
+				}
 				if c.operationCancel != nil {
 					c.operationCancel()
 				}

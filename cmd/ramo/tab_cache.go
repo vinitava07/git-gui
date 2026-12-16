@@ -132,6 +132,11 @@ func (c *client) switchTab(view git.View) {
 	if c.view == view {
 		return
 	}
+	if c.view == git.ActionsView {
+		c.actions.prompt = ""
+		c.actions.pending = git.ActionsRequest{}
+		c.actions.contextRun = git.ActionRun{}
+	}
 	if fileTab(c.view) {
 		c.reviewPositions[c.view] = reviewPosition{c.state.Selected, c.marks, c.lists[0].Position, c.lists[1].Position}
 	}
@@ -160,7 +165,7 @@ func (c *client) switchTab(view git.View) {
 	if fileTab(view) {
 		c.restoreReviewPosition()
 	}
-	if status.Root == "" {
+	if status.Root == "" || view == git.ActionsView {
 		return
 	}
 	if fileTab(view) {

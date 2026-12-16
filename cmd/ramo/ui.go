@@ -215,6 +215,9 @@ func (c *client) draw(g ctx) {
 		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
 			layout.Rigid(c.activityBar), layout.Rigid(c.integrationBar),
 			layout.Flexed(1, func(g ctx) dim {
+				if c.view == git.ActionsView {
+					return c.actionsPanel(g)
+				}
 				if c.view == git.Conflicts {
 					return c.conflictPanel(g)
 				}

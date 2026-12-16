@@ -93,6 +93,16 @@ func GitHubPullRequest(ctx context.Context, root, branch string) (PullRequestSta
 	if !ok {
 		return PullRequestStatus{}, ctx.Err()
 	}
+	api := githubClient(ctx, root, repo)
+	status, err := api.pullRequest(ctx, repo, head)
+	if api.token != "" && errors.Is(err, githubStatusError(http.StatusUnauthorized)) {
+		api.token = ""
+		return api.pullRequest(ctx, repo, head)
+	}
+	return status, err
+}
+
+func githubClient(ctx context.Context, root string, repo githubRepository) githubAPI {
 	credentialURL := "https://github.com/" + repo.slug() + ".git"
 	output, _ := runInput(ctx, root, "url="+credentialURL+"\n\n",
 		"-c", "credential.interactive=false", "-c", "core.askPass=", "credential", "fill")
@@ -103,13 +113,7 @@ func GitHubPullRequest(ctx context.Context, root, branch string) (PullRequestSta
 			break
 		}
 	}
-	api := githubAPI{client: githubHTTP, base: "https://api.github.com", token: token}
-	status, err := api.pullRequest(ctx, repo, head)
-	if token != "" && errors.Is(err, githubStatusError(http.StatusUnauthorized)) {
-		api.token = ""
-		return api.pullRequest(ctx, repo, head)
-	}
-	return status, err
+	return githubAPI{client: githubHTTP, base: "https://api.github.com", token: token}
 }
 
 type githubAPI struct {
@@ -130,15 +134,9 @@ func (a githubAPI) get(ctx context.Context, path string, query url.Values, data 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
-	req.Header.Set("User-Agent", "Ramo")
-	if a.token != "" {
-		req.Header.Set("Authorization", "Bearer "+a.token)
-	}
+	a.authorize(req)
 	response, err := a.client.Do(req)
 	if err != nil {
-		// Do not put credential or transport details into the status bar.
 		return fmt.Errorf("Could not reach GitHub.")
 	}
 	defer response.Body.Close()
@@ -146,6 +144,15 @@ func (a githubAPI) get(ctx context.Context, path string, query url.Values, data 
 		return githubStatusError(response.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(data)
+}
+
+func (a githubAPI) authorize(req *http.Request) {
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
+	req.Header.Set("User-Agent", "Ramo")
+	if a.token != "" {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
 }
 
 type githubPull struct {
