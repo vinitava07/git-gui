@@ -41,6 +41,7 @@ type selection struct {
 	err      error
 }
 type client struct {
+	integration              integrationUI
 	light                    bool
 	lastRepo                 string
 	repositories             []string
@@ -76,7 +77,7 @@ type client struct {
 	state                    git.Snapshot
 	status                   git.Snapshot
 	tabCache                 tabCache
-	reviewPositions          [2]reviewPosition
+	reviewPositions          [git.CommitGraphView + 1]reviewPosition
 	refresh                  autoRefresh
 	pullRequest              pullRequestBadge
 	lines                    []string
@@ -194,6 +195,10 @@ func (c *client) update(g layout.Context) {
 	}
 	c.updatePullRequest(g)
 	actionsBlocked := wasBusy || c.busy
+	if c.integration.prompt != "" {
+		c.updateIntegration(g, actionsBlocked)
+		return
+	}
 	if actionsBlocked {
 		// Discard clicks delivered before the disabled frame, including on completion.
 		for i := range c.buttons {
@@ -281,8 +286,11 @@ func (c *client) update(g layout.Context) {
 		}
 		return
 	}
+	if c.updateIntegration(g, actionsBlocked) {
+		return
+	}
 	if (!actionsBlocked && (c.updatePublish(g) || c.updateRepositories(g))) ||
-		c.updateMenu(g, actionsBlocked) || (!actionsBlocked && c.updateFileMenu(g)) ||
+		c.updateMenu(g, actionsBlocked) || (!actionsBlocked && c.view != git.Conflicts && c.updateFileMenu(g)) ||
 		c.updateRevisions(g, actionsBlocked) || (!actionsBlocked && c.updateSubmodules(g)) {
 		return
 	}
@@ -306,7 +314,7 @@ func (c *client) update(g layout.Context) {
 	}
 }
 func (c *client) canCommit() bool {
-	return c.state.StagedCount > 0 && strings.TrimSpace(c.message.Text()) != ""
+	return c.status.Conflicts == 0 && c.status.Operation == "" && c.state.StagedCount > 0 && strings.TrimSpace(c.message.Text()) != ""
 }
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {

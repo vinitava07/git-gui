@@ -103,6 +103,7 @@ func readRevisionDetails(ctx context.Context, root string, data revisionData, fi
 }
 
 type revisionView struct {
+	menu                     commitMenu
 	data                     revisionData
 	entries, files           []widget.Clickable
 	list, fileList           widget.List
@@ -116,6 +117,7 @@ type revisionView struct {
 }
 
 func (v *revisionView) populate(data revisionData) {
+	v.menu.target = git.Revision{}
 	v.data = data
 	v.entries = make([]widget.Clickable, len(data.entries))
 	v.files = make([]widget.Clickable, len(data.files))
@@ -141,6 +143,9 @@ func (c *client) updateRevisions(g ctx, actionsBlocked bool) bool {
 		return false
 	}
 	v := &c.revisions
+	if commitTab(c.view) && c.updateCommitMenu(g, actionsBlocked) {
+		return true
+	}
 	if (c.view == git.History || c.view == git.CommitGraphView) && v.toggleGraph.Clicked(g) {
 		view := git.CommitGraphView
 		if c.view == git.CommitGraphView {
@@ -220,6 +225,12 @@ func (c *client) revisionPanel(g ctx) dim {
 					}
 					return dim{}
 				}),
+				layout.Rigid(func(g ctx) dim {
+					if !commitTab(c.view) || v.data.selected.ID == "" {
+						return dim{}
+					}
+					return c.cherryPickButton(g, v.data.selected.Ref)
+				}),
 				layout.Flexed(1, func(g ctx) dim {
 					if len(v.entries) == 0 {
 						message := "No entries."
@@ -239,7 +250,8 @@ func (c *client) revisionPanel(g ctx) dim {
 					}
 					return material.List(c.theme, &v.list).Layout(g, len(v.entries), func(g ctx, i int) dim {
 						entry := v.data.entries[i]
-						return c.revisionRow(g, &v.entries[i], entry.Subject, entry.Ref, entry == v.data.selected)
+						row := c.revisionRow(g, &v.entries[i], entry.Subject, entry.Ref, entry == v.data.selected)
+						return c.commitTarget(g, i, row)
 					})
 				}))
 		}),

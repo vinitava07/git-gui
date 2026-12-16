@@ -155,7 +155,7 @@ func fileStatusLabel(code string) string {
 }
 
 func (c *client) diff(g ctx) dim {
-	if c.split && (c.state.Selected != "" || revisionTab(c.view) && c.revisions.data.file != "") {
+	if c.view != git.Conflicts && c.split && (c.state.Selected != "" || revisionTab(c.view) && c.revisions.data.file != "") {
 		return c.sideBySide(g)
 	}
 	return material.List(c.theme, &c.lists[1]).Layout(g, len(c.lines), func(g ctx, j int) dim {
@@ -205,8 +205,11 @@ func (c *client) draw(g ctx) {
 	c.theme.ContrastBg = rgb(c.colors.ink)
 	padding(0, 8, func(g ctx) dim {
 		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
-			layout.Rigid(c.activityBar),
+			layout.Rigid(c.activityBar), layout.Rigid(c.integrationBar),
 			layout.Flexed(1, func(g ctx) dim {
+				if c.view == git.Conflicts {
+					return c.conflictPanel(g)
+				}
 				if c.view == git.SubmoduleView {
 					return c.submodulePanel(g)
 				}
@@ -218,6 +221,9 @@ func (c *client) draw(g ctx) {
 				}))
 			}))
 	})(g)
+	if commitTab(c.view) && !c.busy && !c.library.open && !c.browser.open && !c.publish.open && c.integration.prompt == "" {
+		c.drawCommitMenu(g)
+	}
 	if !c.busy && c.publish.open {
 		c.drawPublish(g)
 	}

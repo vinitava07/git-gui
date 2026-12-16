@@ -85,16 +85,16 @@ func (c *client) updateBranchForm(g ctx) {
 
 func (c *client) branchButton(button *widget.Clickable, title string, enabled bool) layout.Widget {
 	return func(g ctx) dim {
-		bg, fg := c.colors.canvas, c.colors.ink
+		bg, fg, edge := c.colors.buttonFill, c.colors.ink, c.colors.buttonEdge
 		if !enabled {
 			g = g.Disabled()
-			fg = c.colors.muted
+			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border
 		}
 		if enabled && button.Hovered() {
 			bg = c.colors.selected
 		}
 		return padding(3, 3, func(g ctx) dim {
-			return button.Layout(g, surface(bg, c.colors.border, 4, padding(8, 5, c.label(title, 13, fg))))
+			return button.Layout(g, surface(bg, edge, 4, padding(8, 5, c.title(title, 13, fg))))
 		})(g)
 	}
 }

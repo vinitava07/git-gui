@@ -33,7 +33,7 @@ func (m *publishMenu) show(remotes []string) {
 }
 
 func (c *client) canPush() bool {
-	if c.state.Root == "" || c.status.Initial || c.remote.Branch == "" || len(c.remote.Remotes) == 0 {
+	if c.status.Operation != "" || c.status.Conflicts > 0 || c.state.Root == "" || c.status.Initial || c.remote.Branch == "" || len(c.remote.Remotes) == 0 {
 		return false
 	}
 	return c.remote.Upstream == "" || (c.status.Ahead > 0 && c.status.Behind == 0)

@@ -38,6 +38,10 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 	}
 	c.busy = true
 	c.activity = actionActivity(action, c.view, edit.kind)
+	task := c.integration.pending
+	if action == integrate {
+		c.activity = "Running Git " + task.Verb + "…"
+	}
 	if module.action != 0 {
 		c.activity = module.progress()
 		c.modules.err = nil
@@ -70,6 +74,8 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		var branchSync git.BranchSyncResult
 
 		switch {
+		case action == integrate:
+			err = task.Run(ctx, s.Root)
 		case module.action != 0:
 			err = git.EditSubmodule(ctx, s.Root, module.action, module.path, module.remote)
 		case edit.kind == "Switch":
@@ -158,7 +164,7 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 		c.refresh.lastSuccess = now
 	}
 	if c.status.Root != r.status.Root || c.status.Branch != r.status.Branch {
-		c.reviewPositions = [2]reviewPosition{}
+		c.reviewPositions = [git.CommitGraphView + 1]reviewPosition{}
 	}
 	c.operationCancel = nil
 	navigated := c.generation != r.generation
@@ -212,6 +218,8 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 	}
 	if r.err == nil {
 		switch r.action {
+		case integrate:
+			c.notice = "Git operation complete."
 		case pushRemote, publishRemote:
 			c.notice = "Push complete."
 		case stashApply, stashPop, stashDrop:
@@ -300,6 +308,9 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 		c.notice = r.err.Error()
 	} else if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
 		c.notice = "Git operation failed."
+		if r.action == integrate && r.status.Conflicts > 0 {
+			c.notice = "Resolve the conflicts below."
+		}
 		switch r.action {
 		case fetchRemote:
 			c.notice = "Fetch failed."

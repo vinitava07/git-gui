@@ -18,6 +18,7 @@ func (c *client) selectBranch(target git.Branch) {
 }
 
 type branchActions struct {
+	merge, rebase                     widget.Clickable
 	open                              bool
 	target                            git.Branch
 	position                          image.Point
@@ -40,6 +41,12 @@ func (c *client) updateBranchActions(g ctx) {
 	}
 	if menu.open {
 		switch {
+		case menu.merge.Clicked(g):
+			c.askIntegration("merge", menu.target.Name)
+			return
+		case menu.rebase.Clicked(g):
+			c.askIntegration("rebase", menu.target.Name)
+			return
 		case menu.checkout.Clicked(g) && !menu.target.Current:
 			c.selectBranch(menu.target)
 			return
@@ -79,15 +86,17 @@ func (c *client) updateBranchActions(g ctx) {
 func (c *client) drawBranchActions(g ctx) {
 	menu := &c.browser.actions
 	menu.outside.Layout(g, func(g ctx) dim { return dim{Size: g.Constraints.Max} })
-	width := g.Dp(192)
+	width := g.Dp(245)
 	x := max(0, min(menu.position.X, g.Constraints.Max.X-width-g.Dp(6)))
-	y := max(0, min(menu.position.Y, g.Constraints.Max.Y-g.Dp(140)))
+	y := max(0, min(menu.position.Y, g.Constraints.Max.Y-g.Dp(230)))
 	defer op.Offset(image.Pt(x, y)).Push(g.Ops).Pop()
-	g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, g.Dp(140))}
+	g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, g.Dp(230))}
 	menu.panel.Layout(g, surface(c.colors.raised, c.colors.border, 6, padding(4, 4, func(g ctx) dim {
 		return vertical.Layout(g,
 			layout.Rigid(c.branchButton(&menu.checkout, "Switch to branch", !c.busy && !menu.target.Current)),
 			layout.Rigid(c.branchButton(&menu.rename, "Rename…", !c.busy && !menu.target.Remote)),
-			layout.Rigid(c.branchButton(&menu.remove, "Delete…", !c.busy && !menu.target.Current && !menu.target.Remote)))
+			layout.Rigid(c.branchButton(&menu.remove, "Delete…", !c.busy && !menu.target.Current && !menu.target.Remote)),
+			layout.Rigid(c.branchButton(&menu.merge, "Merge into current branch…", c.canIntegrate() && !menu.target.Remote && !menu.target.Current)),
+			layout.Rigid(c.branchButton(&menu.rebase, "Rebase current branch onto…", c.canIntegrate() && !menu.target.Remote && !menu.target.Current)))
 	})))
 }
