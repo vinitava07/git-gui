@@ -28,7 +28,7 @@ func fileStatus(ctx context.Context, root, path string) (string, error) {
 			return "", err
 		}
 		if strings.HasPrefix(index, "160000 ") {
-			return "", fmt.Errorf("Use Update in Submodules to restore the recorded commit, or open the submodule to stash its local files.")
+			return "", fmt.Errorf("Use Restore recorded in Submodules to restore the recorded commit, or open the submodule to stash its local files.")
 		}
 	}
 	return code, nil
@@ -42,7 +42,7 @@ func StashFile(ctx context.Context, root, path string) error {
 	return err
 }
 
-func DiscardFile(ctx context.Context, root string, file File) error {
+func DiscardFile(ctx context.Context, root string, file File, expected ...DiscardSnapshot) error {
 	path := file.Path
 	code, err := fileStatus(ctx, root, path)
 	if err != nil {
@@ -50,6 +50,9 @@ func DiscardFile(ctx context.Context, root string, file File) error {
 	}
 	if code != file.Code {
 		return fmt.Errorf("The file status changed. Refresh and try again.")
+	}
+	if len(expected) > 0 && !expected[0].matches(CaptureDiscard(root, path)) {
+		return fmt.Errorf("File changed since confirmation opened. Review the latest contents before discarding.")
 	}
 	if code == "??" {
 		tree, err := os.OpenRoot(root)

@@ -29,9 +29,7 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 	if c.busy {
 		return
 	}
-	if c.refresh.cancel != nil {
-		c.refresh.cancel()
-	}
+	c.stopPreview()
 	c.fileMenu.open = false
 	if edit.kind == "" {
 		c.browser.close()
@@ -53,7 +51,7 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 	c.publish.open = false
 	timeout := 30 * time.Second
 	if isRemoteAction(action) || module.action == git.AddSubmodule ||
-		module.action == git.UpdateSubmodule || module.action == git.UpdateAllSubmodules {
+		module.action == git.RestoreSubmodule || module.action == git.UpdateSubmodule || module.action == git.UpdateAllSubmodules {
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -66,6 +64,8 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		ctx = git.WithIdentity(ctx, c.profiles.current(c.state.Root))
 	}
 	target := c.fileMenu.file
+	discardSnapshot := c.fileMenu.snapshot
+	expected := c.status
 	revisions := c.revisions.data
 	restoreStashIndex := c.revisions.restoreIndex.Value
 	remoteName := c.publish.remote
@@ -79,7 +79,16 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		var branchStashed bool
 		var branchSync git.BranchSyncResult
 
+		if action != reload || edit.kind != "" || module.action != 0 {
+			if (fileTab(v) && !expected.SameIndex(s)) || expected.Root != s.Root || expected.Head != s.Head || expected.Branch != s.Branch {
+				err = git.ErrStaleRepository
+			} else {
+				err = expected.Validate(ctx)
+			}
+		}
 		switch {
+		case err != nil:
+			// Reload below without applying an operation to a different checkout.
 		case action == integrate:
 			err = task.Run(ctx, s.Root)
 		case module.action != 0:
@@ -96,7 +105,7 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		case action == stashFile:
 			err = git.StashFile(ctx, s.Root, target.Path)
 		case action == discardFile:
-			err = git.DiscardFile(ctx, s.Root, target)
+			err = git.DiscardFile(ctx, s.Root, target, discardSnapshot)
 		case action == fetchRemote:
 			err = git.Fetch(ctx, s.Root)
 		case action == syncAfterSwitch || action == syncAfterStashSwitch:
@@ -116,26 +125,31 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		case action == commit:
 			err = git.Commit(ctx, s.Root, msg)
 		}
-		if isRemoteAction(action) || module.action != 0 {
-			if ctx.Err() != nil {
-				if err == nil {
-					err = ctx.Err()
-				}
-				// Refresh with a fresh deadline after a remote operation times out.
-				var cancelReload context.CancelFunc
-				ctx, cancelReload = context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancelReload()
+		if ctx.Err() != nil {
+			if err == nil {
+				err = ctx.Err()
 			}
+			// A canceled operation may still have changed the working tree.
+			var cancelReload context.CancelFunc
+			ctx, cancelReload = context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancelReload()
 		}
 		var status git.Snapshot
-		if action == toggle {
+		if action == toggle && err == nil {
 			status = git.ReadStatusAtRoot(ctx, s.Root)
 		} else {
 			status = git.ReadStatus(ctx, dir)
 		}
+		if status.Root != "" {
+			if action == toggle && err == nil && status.Head == expected.Head {
+				status.LocalCount = expected.LocalCount
+			} else {
+				status.CountLocal(ctx)
+			}
+		}
 		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
 		r := result{generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
-		if status.Root != "" && action != toggle {
+		if status.Root != "" && (action != toggle || err != nil) {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
 		}
@@ -167,6 +181,9 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 			c.lastFetch = now
 		}
 	}
+	if r.status.Root != "" && r.action != toggle && r.branchErr == nil {
+		c.refresh.lastMetadata = now
+	}
 	if r.err == nil && r.status.Root != "" {
 		c.refresh.failure = ""
 		c.refresh.lastSuccess = now
@@ -177,7 +194,7 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 	c.operationCancel = nil
 	navigated := c.generation != r.generation
 	c.stopPreview()
-	if r.action == toggle {
+	if r.action == toggle && r.err == nil {
 		c.tabCache.entries[git.Changes] = nil
 		c.tabCache.entries[git.Staged] = nil
 		c.tabCache.entries[git.SubmoduleView] = nil
@@ -205,7 +222,7 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 		}
 		c.notice = "Commit undone. Review the staged files."
 	}
-	if r.action != toggle {
+	if r.action != toggle || r.err != nil {
 		c.browser.populate(r.branches, r.branchErr)
 		c.remote = r.remote
 	}
@@ -346,6 +363,11 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 				c.modules.err = r.err
 			}
 		}
+	}
+	if errors.Is(r.err, git.ErrStaleRepository) {
+		c.notice = r.err.Error()
+		c.browser.close()
+		c.modules.closeForm()
 	}
 	return false
 }

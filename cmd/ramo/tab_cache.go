@@ -37,7 +37,7 @@ func readTab(ctx context.Context, status git.Snapshot, view git.View, path strin
 		data.modules.entries, data.modules.err = git.Submodules(ctx, status.Root)
 	case git.History, git.Stashes, git.Committed, git.CommitGraphView:
 		if view == git.Stashes || !status.Initial {
-			data.revisions = readRevisions(ctx, status.Root, view, previous, file)
+			data.revisions = readRevisions(ctx, status.Root, view, previous, file, 0)
 		}
 	case git.Changes, git.Staged, git.Conflicts:
 		if data.snapshot.Selected != "" {

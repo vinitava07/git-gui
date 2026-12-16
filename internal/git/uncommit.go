@@ -58,7 +58,7 @@ func Uncommit(ctx context.Context, root, expected string) (string, error) {
 	if conflicts != "" {
 		return "", fmt.Errorf("Resolve Git conflicts before uncommitting.")
 	}
-	message, err := run(ctx, root, "show", "-s", "--format=%s", expected)
+	message, err := run(ctx, root, "show", "-s", "--format=%B", expected)
 	if err != nil {
 		return "", err
 	}

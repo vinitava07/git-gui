@@ -67,7 +67,7 @@ func (c *client) syncForm(g ctx) {
 		return
 	}
 	entry, ok := d.cache[key]
-	if d.loaded && (d.fallback || g.Now.Before(entry.expires)) {
+	if d.loaded && ((d.fallback && a.inputs.Len() > 0) || g.Now.Before(entry.expires)) {
 		return
 	}
 	if !ok || !g.Now.Before(entry.expires) {
@@ -92,7 +92,11 @@ func (c *client) syncForm(g ctx) {
 				if d.cache == nil {
 					d.cache = make(map[dispatchKey]dispatchEntry)
 				}
+				trimCache(d.cache, g.Now, func(e dispatchEntry) time.Time { return e.expires })
 				d.cache[key] = entry
+			} else {
+				d.due = g.Now.Add(time.Minute)
+				g.Execute(op.InvalidateCmd{At: d.due})
 			}
 		default:
 			return
@@ -161,7 +165,7 @@ func (c *client) dispatchInputs(g ctx) dim {
 		return c.label("Loading workflow inputs…", 13, c.colors.muted)(g)
 	}
 	if d.fallback {
-		return vertical.Layout(g, layout.Rigid(c.label("Could not read inputs. Check the ref or refresh.", 13, c.colors.removed)), layout.Rigid(c.workflowField(&a.inputs, "Optional JSON inputs")))
+		return vertical.Layout(g, layout.Rigid(c.label("Inputs unavailable. Check the ref or refresh to retry.", 13, c.colors.removed)), layout.Rigid(c.workflowField(&a.inputs, "Optional JSON inputs")))
 	}
 	if !d.manual {
 		return c.label("This workflow does not support manual runs.", 13, c.colors.muted)(g)

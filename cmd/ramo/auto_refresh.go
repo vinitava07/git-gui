@@ -111,28 +111,40 @@ func (c *client) scheduleRefresh(g ctx) {
 	root, view, path, generation, results, previousStamp := c.state.Root, c.view, c.state.Selected, c.generation, r.results, r.stamp
 	reconcile := g.Now.Sub(r.lastDiff) >= time.Minute
 	metadataDue := g.Now.Sub(r.lastMetadata) >= time.Minute
-	previousBranch := c.status.Branch
+	previous := c.status
+	previousBranch := previous.Branch
+	previousHead, localCount, page := c.status.Head, c.status.LocalCount, c.revisions.data.page
 	revision, revisionFile := c.revisions.data.selected, c.revisions.data.file
 	go func() {
 		defer cancel()
 		res := autoRefreshResult{generation: generation, status: git.ReadStatusAtRoot(ctx, root)}
 		res.err = res.status.Error
+		res.status.LocalCount = localCount
+		metadataDue = metadataDue || res.status.Branch != previousBranch || res.status.Head != previousHead
 		res.stamp = currentRefreshStamp(root, path)
 		if res.status.Root != "" && fileTab(view) {
 			res.files = res.status.ForView(view, path)
 			if res.files.Selected == "" {
 				res.files.Preview = emptyTabMessage(view)
-			} else if reconcile || res.files.Selected != path || res.stamp != previousStamp {
+			} else if !previous.SameIndex(res.status) || previousHead != res.status.Head || reconcile || res.files.Selected != path || res.stamp != previousStamp {
 				res.files.Preview = git.Preview(ctx, res.files, view)
 				res.previewRead = true
 			}
 		}
-		if res.status.Root != "" && (metadataDue || res.status.Branch != previousBranch) {
+		if res.status.Root != "" && metadataDue {
+			res.status.CountLocal(ctx)
+			res.files.LocalCount = res.status.LocalCount
 			res.metadataRead = true
 			res.branches, res.branchErr = git.Branches(ctx, root)
 			res.remote = git.RemoteStatus(ctx, root)
 			if revisionTab(view) || view == git.SubmoduleView {
-				tab := readTab(ctx, res.status, view, "", revision, revisionFile)
+				var tab tabData
+				if page > 0 && (view == git.History || view == git.Committed) && previousHead == res.status.Head && previousBranch == res.status.Branch {
+					tab.snapshot = res.status.ForView(view, "")
+					tab.revisions = readRevisions(ctx, root, view, revision, revisionFile, page)
+				} else {
+					tab = readTab(ctx, res.status, view, "", revision, revisionFile)
+				}
 				res.tab = &tab
 			}
 		}
@@ -162,7 +174,7 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 	if c.busy || c.fileMenu.open || r.generation != c.generation || r.status.Root == "" || r.status.Root != c.state.Root {
 		return
 	}
-	statusChanged := r.status.Operation != c.status.Operation || r.status.Branch != c.status.Branch || r.status.Initial != c.status.Initial ||
+	statusChanged := !r.status.SameIndex(c.status) || r.status.Operation != c.status.Operation || r.status.Branch != c.status.Branch || r.status.Initial != c.status.Initial ||
 		!slices.Equal(r.status.Files, c.status.Files)
 	if statusChanged {
 		c.tabCache.clear()
@@ -170,14 +182,20 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 	if r.metadataRead {
 		c.refresh.lastMetadata = now
 		if r.branchErr == nil {
-			if !c.browser.open {
+			if !c.browser.open || c.status.Branch != r.status.Branch || c.status.Head != r.status.Head {
 				c.browser.populate(r.branches, nil)
 			}
 			c.remote = r.remote
 		}
 		c.tabCache.clear()
 	}
-	if c.status.Branch != r.status.Branch {
+	if c.status.Branch != r.status.Branch || c.status.Head != r.status.Head {
+		c.stopPreview()
+		c.browser.close()
+		c.publish.open = false
+		c.integration.prompt = ""
+		c.modules.closeForm()
+		c.marks = marks{}
 		c.reviewPositions = [git.CommitGraphView + 1]reviewPosition{}
 	}
 	c.status = r.status
@@ -188,6 +206,7 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 			c.lists[0].Position, c.lists[1].Position = files, diff
 			c.tabCache.entries[c.view] = r.tab
 		}
+		c.state.Head = r.status.Head
 		c.state.Branch = r.status.Branch
 		c.state.ChangedCount = r.status.ChangedCount
 		c.state.StagedCount = r.status.StagedCount

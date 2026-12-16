@@ -16,17 +16,16 @@ func commitTab(view git.View) bool {
 }
 func revisionTab(view git.View) bool { return commitTab(view) || view == git.Stashes }
 
-func (c *client) committedCount() int {
-	if c.view == git.Committed {
-		return len(c.revisions.data.entries)
+func (c *client) committedCount() string {
+	if c.status.LocalCount < 0 {
+		return "—"
 	}
-	if cached := c.tabCache.entries[git.Committed]; cached != nil {
-		return len(cached.revisions.entries)
-	}
-	return c.status.Ahead
+	return fmt.Sprint(c.status.LocalCount)
 }
 
 type revisionData struct {
+	page            int
+	more            bool
 	loading, stash  bool
 	entries         []git.Revision
 	graph           []git.GraphRow
@@ -35,13 +34,13 @@ type revisionData struct {
 	file, diff, err string
 }
 
-func readRevisions(ctx context.Context, root string, view git.View, previous git.Revision, file string) revisionData {
-	data := revisionData{stash: view == git.Stashes}
+func readRevisions(ctx context.Context, root string, view git.View, previous git.Revision, file string, page int) revisionData {
+	data := revisionData{page: page, stash: view == git.Stashes}
 	var err error
 	if view == git.CommitGraphView {
 		data.entries, data.graph, err = git.CommitGraph(ctx, root)
 	} else {
-		data.entries, err = git.Revisions(ctx, root, view)
+		data.entries, data.more, err = git.RevisionPage(ctx, root, view, page)
 	}
 	if err != nil {
 		data.err = err.Error()
@@ -113,6 +112,7 @@ func readRevisionDetails(ctx context.Context, root string, data revisionData, fi
 }
 
 type revisionView struct {
+	prev, next               widget.Clickable
 	menu                     commitMenu
 	data                     revisionData
 	entries, files           []widget.Clickable
@@ -156,6 +156,24 @@ func (c *client) updateRevisions(g ctx, actionsBlocked bool) bool {
 		return false
 	}
 	v := &c.revisions
+	if (c.view == git.History || c.view == git.Committed) && !v.data.loading {
+		page := v.data.page
+		if v.prev.Clicked(g) && page > 0 {
+			page--
+		} else if v.next.Clicked(g) && v.data.more {
+			page++
+		}
+		if page != v.data.page {
+			snapshot, view := c.state, c.view
+			v.populate(revisionData{loading: true, page: page})
+			v.list.Position = layout.Position{}
+			c.setLines("Loading commits…")
+			c.requestTab(func(ctx context.Context) tabData {
+				return tabData{snapshot: snapshot, revisions: readRevisions(ctx, snapshot.Root, view, git.Revision{}, "", page)}
+			})
+			return true
+		}
+	}
 	if commitTab(c.view) && c.updateCommitMenu(g, actionsBlocked) {
 		return true
 	}
@@ -236,6 +254,9 @@ func (c *client) revisionPanel(g ctx) dim {
 					return heading(g)
 				}),
 				layout.Rigid(func(g ctx) dim {
+					if (c.view == git.History || c.view == git.Committed) && (v.data.page > 0 || v.data.more) {
+						return horizontal.Layout(g, layout.Rigid(c.branchButton(&v.prev, "Prev", !v.data.loading && v.data.page > 0)), layout.Flexed(1, c.label(fmt.Sprintf("Page %d", v.data.page+1), 12, c.colors.muted)), layout.Rigid(c.branchButton(&v.next, "Next", !v.data.loading && v.data.more)))
+					}
 					if c.view == git.CommitGraphView && len(v.entries) > 0 {
 						scope := fmt.Sprintf("Up to %d commits across branches and tags", git.CommitGraphLimit)
 						return padding(4, 5, c.label(scope, 12, c.colors.muted))(g)
@@ -340,7 +361,7 @@ func (c *client) revisionDetails(g ctx) dim {
 
 func (c *client) canUncommit() bool {
 	data := c.revisions.data
-	return c.view == git.Committed && c.remote.Branch != "" && len(data.entries) > 0 && data.entries[0].ID == data.selected.ID
+	return data.page == 0 && c.view == git.Committed && c.remote.Branch != "" && len(data.entries) > 0 && data.entries[0].ID == data.selected.ID
 }
 
 func (c *client) updateUncommit(g ctx) bool {

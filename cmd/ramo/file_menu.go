@@ -17,6 +17,8 @@ import (
 )
 
 type fileMenu struct {
+	snapshot                               git.DiscardSnapshot
+	checking                               chan git.DiscardSnapshot
 	open, confirm                          bool
 	file                                   git.File
 	position                               image.Point
@@ -36,6 +38,17 @@ func (c *client) updateFileMenu(g ctx) bool {
 		}
 	}
 	if m.open {
+		select {
+		case m.snapshot = <-m.checking:
+			m.checking = nil
+			if m.snapshot.Err != nil {
+				c.notice = "Cannot verify file contents. Discard canceled."
+				c.errorDetail = m.snapshot.Err.Error()
+				m.open = false
+				return true
+			}
+		default:
+		}
 		if _, ok := g.Event(key.Filter{Name: key.NameEscape}); ok {
 			m.open = false
 			return true
@@ -47,9 +60,19 @@ func (c *client) updateFileMenu(g ctx) bool {
 			c.load(m.file.Path, stashFile)
 		case m.discard.Clicked(g) && m.file.Code[1] != ' ':
 			if m.confirm {
+				if m.checking != nil {
+					return true
+				}
 				c.load(m.file.Path, discardFile)
 			} else {
 				m.confirm = true
+				ch := make(chan git.DiscardSnapshot, 1)
+				m.checking = ch
+				root, name := c.state.Root, m.file.Path
+				go func() {
+					ch <- git.CaptureDiscard(root, name)
+					c.win.Invalidate()
+				}()
 			}
 		}
 		return true
@@ -64,7 +87,7 @@ func (c *client) updateFileMenu(g ctx) bool {
 			}
 			if e, ok := raw.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
 				m.file = c.state.Files[i]
-				m.open, m.confirm = true, false
+				m.open, m.confirm, m.checking = true, false, nil
 				return true
 			}
 		}
@@ -98,7 +121,7 @@ func (c *client) drawFileMenu(g ctx) {
 			layout.Rigid(padding(5, 4, material.Label(c.theme, 13, description).Layout)),
 			layout.Rigid(func(g ctx) dim {
 				return horizontal.Layout(g,
-					layout.Rigid(c.branchButton(&m.discard, "Discard", true)),
+					layout.Rigid(c.branchButton(&m.discard, "Discard", m.checking == nil)),
 					layout.Rigid(c.branchButton(&m.cancel, "Cancel", true)))
 			}))
 	})))

@@ -19,4 +19,10 @@ fi
 
 major=${base%.*}
 minor=${base#*.}
-printf '%s.%d\n' "$major" "$((minor + $1))"
+# GitHub keeps numbering runs across major releases.
+first_run=21
+if (( $1 < first_run )); then
+  printf 'Expected a run number of at least %d\n' "$first_run" >&2
+  exit 1
+fi
+printf '%s.%d\n' "$major" "$((minor + $1 - first_run))"

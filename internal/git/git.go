@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -28,11 +29,14 @@ const (
 
 const limit = 512 * 1024
 
-type output struct{ strings.Builder }
+type output struct {
+	strings.Builder
+	maxBytes int
+}
 
 func (b *output) Write(p []byte) (int, error) {
 	n := len(p)
-	if left := limit + 1 - b.Len(); len(p) > left {
+	if left := max(limit, b.maxBytes) + 1 - b.Len(); len(p) > left {
 		p = p[:left]
 	}
 	b.Builder.Write(p)
@@ -94,11 +98,15 @@ func runTo(ctx context.Context, dir, input string, stdout io.Writer, args ...str
 }
 func runInput(ctx context.Context, dir, input string, args ...string) (string, error) {
 	var out output
+	// Porcelain v2 includes object IDs and modes for every tracked path.
+	if len(args) > 1 && args[0] == "status" && args[1] == "--porcelain=v2" {
+		out.maxBytes = 8 << 20
+	}
 	if err := runTo(ctx, dir, input, &out, args...); err != nil {
 		return "", err
 	}
 	s := out.String()
-	if len(s) > limit {
+	if len(s) > max(limit, out.maxBytes) {
 		if len(args) > 1 && args[0] == "stash" && args[1] == "list" {
 			return "", fmt.Errorf("Stash list exceeds 512 KiB.")
 		}
@@ -118,6 +126,9 @@ func runInput(ctx context.Context, dir, input string, args ...string) (string, e
 
 type File struct{ Code, Path string }
 type Snapshot struct {
+	Head                                   string
+	indexHash                              [32]byte
+	LocalCount                             int
 	Conflicts                              int
 	Operation                              string
 	Root, Branch, Preview, Selected, Error string
@@ -139,32 +150,57 @@ func ReadStatus(ctx context.Context, dir string) Snapshot {
 
 func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 	// The parent tracks a submodule's commit. Its working files belong to the submodule.
-	state, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--ahead-behind", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
+	state, err := run(ctx, root, "status", "--porcelain=v2", "-z", "--branch", "--ahead-behind", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
 	if err != nil {
 		return Snapshot{Error: err.Error()}
 	}
-	head, records, _ := strings.Cut(state, "\x00")
-	s := Snapshot{Root: root, Operation: operationAt(root), Branch: strings.TrimPrefix(head, "## ")}
-	// Git reports divergence in the status header, e.g. [ahead 2, behind 1].
-	if _, track, ok := strings.Cut(head, " ["); ok {
-		for part := range strings.SplitSeq(strings.TrimSuffix(track, "]"), ", ") {
-			direction, value, _ := strings.Cut(part, " ")
-			count, err := strconv.Atoi(value)
-			if err != nil || count < 0 {
-				continue
-			}
-			switch direction {
-			case "ahead":
-				s.Ahead = count
-			case "behind":
-				s.Behind = count
-			}
-		}
-	}
-	s.Initial = strings.HasPrefix(s.Branch, "No commits yet on ") || strings.HasPrefix(s.Branch, "Initial commit on ")
-	for _, record := range strings.Split(records, "\x00") {
-		if len(record) < 4 {
+	s := Snapshot{Root: root, Operation: operationAt(root)}
+	index := sha256.New()
+	var upstream string
+	var divergence bool
+	for record := range strings.SplitSeq(state, "\x00") {
+		if record == "" {
 			continue
+		}
+		if strings.HasPrefix(record, "# ") {
+			key, val, _ := strings.Cut(record[2:], " ")
+			switch key {
+			case "branch.oid":
+				s.Head = val
+				s.Initial = val == "(initial)"
+			case "branch.head":
+				s.Branch = val
+			case "branch.upstream":
+				upstream = val
+			case "branch.ab":
+				ahead, behind, _ := strings.Cut(val, " ")
+				s.Ahead, _ = strconv.Atoi(strings.TrimPrefix(ahead, "+"))
+				s.Behind, _ = strconv.Atoi(strings.TrimPrefix(behind, "-"))
+				divergence = true
+			}
+			continue
+		}
+		// --no-renames leaves ordinary, unmerged and untracked records.
+		// Split only the fixed prefix so whitespace in paths is preserved.
+		switch record[0] {
+		case '?':
+			record = "?? " + record[2:]
+		case '1', 'u':
+			n := 9
+			if record[0] == 'u' {
+				n = 11
+			}
+			fields := strings.SplitN(record, " ", n)
+			if len(fields) != n || len(fields[1]) != 2 {
+				return Snapshot{Error: "Invalid Git status entry."}
+			}
+			code := strings.ReplaceAll(fields[1], ".", " ")
+			if code[0] != ' ' {
+				io.WriteString(index, record+"\x00")
+			}
+			record = code + " " + fields[n-1]
+		default:
+			return Snapshot{Error: "Unexpected Git status entry."}
 		}
 		if (File{Code: record[:2]}).Conflicted() {
 			s.Conflicts++
@@ -182,7 +218,47 @@ func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 		}
 		s.Files = append(s.Files, File{record[:2], record[3:]})
 	}
+	copy(s.indexHash[:], index.Sum(nil))
+	switch {
+	case s.Initial:
+		s.Branch = "No commits yet on " + s.Branch
+	case s.Branch == "(detached)":
+		s.Branch = "HEAD (no branch)"
+	case upstream != "":
+		s.Branch += "..." + upstream
+		var parts []string
+		if !divergence {
+			parts = append(parts, "gone")
+		}
+		if s.Ahead > 0 {
+			parts = append(parts, fmt.Sprintf("ahead %d", s.Ahead))
+		}
+		if s.Behind > 0 {
+			parts = append(parts, fmt.Sprintf("behind %d", s.Behind))
+		}
+		if len(parts) > 0 {
+			s.Branch += " [" + strings.Join(parts, ", ") + "]"
+		}
+	}
 	return s
+}
+
+var ErrStaleRepository = errors.New("Repository state changed. Review the refreshed branch and staged files, then try again.")
+
+func (s Snapshot) SameIndex(other Snapshot) bool { return s.indexHash == other.indexHash }
+
+func (s Snapshot) Validate(ctx context.Context) error {
+	if s.Root == "" || s.Head == "" {
+		return ErrStaleRepository
+	}
+	current := ReadStatus(ctx, s.Root)
+	if current.Error != "" {
+		return fmt.Errorf("Could not verify repository state: %s", current.Error)
+	}
+	if current.Root != s.Root || current.Branch != s.Branch || current.Head != s.Head || current.Operation != s.Operation || current.indexHash != s.indexHash {
+		return ErrStaleRepository
+	}
+	return nil
 }
 
 // ForView filters a status snapshot without rescanning the repository.

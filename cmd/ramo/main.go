@@ -352,6 +352,9 @@ func main() {
 				c.owner = windowHandle(e)
 				setWindowIcon(c.owner)
 			case app.DestroyEvent:
+				if c.actions.form.cancel != nil {
+					c.actions.form.cancel()
+				}
 				if c.actions.cancelRequest != nil {
 					c.actions.cancelRequest()
 				}

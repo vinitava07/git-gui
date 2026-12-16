@@ -69,8 +69,14 @@ func (c *client) sidebar(g ctx) dim {
 				layout.Rigid(c.label("Includes every staged file", 12, c.colors.muted)),
 				layout.Flexed(1, func(g ctx) dim {
 					g.Constraints.Min = g.Constraints.Max
-					if _, ok := g.Event(key.Filter{Focus: &c.message, Name: key.NameDeleteBackward, Required: key.ModCtrl}); ok {
-						c.deletePreviousCommitWord()
+					for {
+						raw, ok := g.Event(key.Filter{Focus: &c.message, Name: key.NameDeleteBackward, Required: key.ModCtrl})
+						if !ok {
+							break
+						}
+						if event, ok := raw.(key.Event); ok && event.State == key.Press {
+							c.deletePreviousCommitWord()
+						}
 					}
 					ed := material.Editor(c.theme, &c.message, "Describe your changes")
 					ed.TextSize = 14
@@ -97,8 +103,10 @@ func (c *client) deletePreviousCommitWord() {
 	if start > len(runes) {
 		start = len(runes)
 	}
-	isSpace := unicode.IsSpace(runes[start-1])
-	for start > 0 && unicode.IsSpace(runes[start-1]) == isSpace {
+	for start > 0 && unicode.IsSpace(runes[start-1]) {
+		start--
+	}
+	for start > 0 && !unicode.IsSpace(runes[start-1]) {
 		start--
 	}
 	c.message.SetCaret(start, end)

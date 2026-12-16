@@ -4,13 +4,35 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 type Revision struct{ ID, Ref, Subject string }
 
 func Revisions(ctx context.Context, root string, view View) ([]Revision, error) {
-	args := []string{"log", "-60", "--format=%H%x00%h%x00%s"}
+	entries, _, err := RevisionPage(ctx, root, view, 0)
+	return entries, err
+}
+
+func (s *Snapshot) CountLocal(ctx context.Context) {
+	if s.Initial || s.Root == "" {
+		return
+	}
+	out, err := run(ctx, s.Root, "rev-list", "--count", s.Head, "--not", "--remotes")
+	if err != nil {
+		s.LocalCount = -1
+		return
+	}
+	s.LocalCount, err = strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		s.LocalCount = -1
+	}
+}
+
+func RevisionPage(ctx context.Context, root string, view View, page int) ([]Revision, bool, error) {
+	const size = 60
+	args := []string{"log", fmt.Sprintf("--skip=%d", page*size), fmt.Sprintf("--max-count=%d", size+1), "--format=%H%x00%h%x00%s"}
 	if view == Committed {
 		args = append(args, "HEAD", "--not", "--remotes")
 	}
@@ -19,7 +41,10 @@ func Revisions(ctx context.Context, root string, view View) ([]Revision, error) 
 	}
 	out, err := run(ctx, root, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if strings.HasSuffix(out, "[Preview limited to 512 KiB]") {
+		return nil, false, fmt.Errorf("Commit list exceeds the display limit.")
 	}
 	var records []Revision
 	for _, line := range strings.Split(out, "\n") {
@@ -28,7 +53,10 @@ func Revisions(ctx context.Context, root string, view View) ([]Revision, error) 
 			records = append(records, Revision{fields[0], fields[1], fields[2]})
 		}
 	}
-	return records, nil
+	if view != Stashes && len(records) > size {
+		return records[:size], true, nil
+	}
+	return records, false, nil
 }
 
 func RevisionFiles(ctx context.Context, root, id string) ([]File, error) {

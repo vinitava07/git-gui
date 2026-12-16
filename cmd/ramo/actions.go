@@ -25,6 +25,25 @@ const (
 	runCacheTTL      = 5 * time.Minute
 )
 
+// Drop expired entries and evict the next one to expire at capacity.
+func trimCache[K comparable, V any](cache map[K]V, now time.Time, expiry func(V) time.Time) {
+	var oldest K
+	var earliest time.Time
+	for key, value := range cache {
+		until := expiry(value)
+		if !now.Before(until) {
+			delete(cache, key)
+			continue
+		}
+		if earliest.IsZero() || until.Before(earliest) {
+			oldest, earliest = key, until
+		}
+	}
+	if len(cache) >= 32 {
+		delete(cache, oldest)
+	}
+}
+
 type actionsCacheKey struct {
 	root, branch, kind string
 	page               int
@@ -83,6 +102,7 @@ func (c *client) syncActions(g ctx) {
 			if c.actionCache == nil {
 				c.actionCache = make(map[actionsCacheKey]actionsCacheEntry)
 			}
+			trimCache(c.actionCache, g.Now, func(e actionsCacheEntry) time.Time { return e.expires })
 			c.actionCache[key] = actionsCacheEntry{response.data, g.Now.Add(actionsTTL(key.kind))}
 		}
 		if response.err == nil {
@@ -217,13 +237,23 @@ func (a *actionsPanel) accept(r actionsResponse, now time.Time) {
 			}
 			a.workflow = selected
 		} else {
+			previous := a.run.ID
+			a.run = git.ActionRun{}
 			for _, run := range a.runs {
-				if run.ID == a.run.ID {
+				if run.ID == previous {
 					a.run = run
+					break
 				}
+			}
+			if a.run.ID == 0 {
+				a.details = git.ActionsResult{}
+				a.jobs, a.artifacts = nil, nil
 			}
 		}
 	case "details":
+		if q.ID != a.run.ID {
+			return
+		}
 		a.details = d
 		a.jobs = make([]widget.Clickable, len(d.Jobs))
 		a.artifacts = make([]widget.Clickable, len(d.Artifacts))
