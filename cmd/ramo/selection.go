@@ -11,11 +11,12 @@ import (
 )
 
 func (c *client) visibleFileRows() (int, int) {
+	count := min(len(c.items), len(c.listedFiles()))
 	position := c.lists[0].Position
 	if position.Count == 0 {
-		return 0, len(c.items)
+		return 0, count
 	}
-	return max(0, position.First-1), min(len(c.items), position.First+position.Count+1)
+	return max(0, position.First-1), min(count, position.First+position.Count+1)
 }
 
 type fileRow struct {
@@ -128,7 +129,7 @@ func (m *marks) selectAll(files []git.File) {
 }
 
 func (c *client) selectionTools(g ctx) dim {
-	n, total := len(c.marks.checked), len(c.state.Files)
+	n, total := c.checkedCount(), len(c.listedFiles())
 	if total == 0 {
 		return dim{}
 	}

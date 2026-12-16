@@ -108,6 +108,8 @@ type revisionView struct {
 	entries, files           []widget.Clickable
 	list, fileList           widget.List
 	apply, pop, drop, cancel widget.Clickable
+	confirmClear             bool
+	clearAll, clearConfirmed widget.Clickable
 	confirmDrop              bool
 	confirmDropButton        widget.Clickable
 	restoreIndex             widget.Bool
@@ -123,6 +125,7 @@ func (v *revisionView) populate(data revisionData) {
 	v.files = make([]widget.Clickable, len(data.files))
 	v.list.Axis = layout.Vertical
 	v.fileList.Axis = layout.Vertical
+	v.confirmClear = false
 	v.confirmDrop = false
 	v.confirmUncommit = false
 }
@@ -163,6 +166,7 @@ func (c *client) updateRevisions(g ctx, actionsBlocked bool) bool {
 			v.confirmUncommit = false
 			v.data.selected = selected
 			v.data.err = ""
+			v.confirmClear = false
 			v.confirmDrop = false
 			v.data.file = ""
 			v.data.files = nil
@@ -215,6 +219,9 @@ func (c *client) revisionPanel(g ctx) dim {
 						}
 						return horizontal.Layout(g, layout.Flexed(1, heading),
 							layout.Rigid(c.branchButton(&v.toggleGraph, label, c.state.Root != "")))
+					}
+					if c.view == git.Stashes {
+						return horizontal.Layout(g, layout.Flexed(1, heading), layout.Rigid(c.branchButton(&v.clearAll, "Clear all…", len(v.data.entries) > 0 && !c.busy && !v.confirmClear)))
 					}
 					return heading(g)
 				}),

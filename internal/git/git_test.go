@@ -95,8 +95,15 @@ func TestCommitSelected(t *testing.T) {
 	if err := Commit(ctx, dir, "  "); err == nil {
 		t.Fatal("blank commit accepted")
 	}
-	if err := Commit(ctx, dir, "Add first sample"); err != nil {
+	profile := WithIdentity(ctx, Identity{Name: "Ramo Work", Email: "work@example.org"})
+	if err := Commit(profile, dir, "Add first sample"); err != nil {
 		t.Fatal(err)
+	}
+	if out, err := run(ctx, dir, "log", "-1", "--format=%an %ae %cn %ce"); err != nil || strings.TrimSpace(out) != "Ramo Work work@example.org Ramo Work work@example.org" {
+		t.Fatal(out, err)
+	}
+	if out, err := run(ctx, dir, "config", "user.name"); err != nil || strings.TrimSpace(out) != "Ramo Test" {
+		t.Fatal(out, err)
 	}
 	if s := Read(ctx, dir, History, ""); s.ChangedCount != 1 || s.StagedCount != 0 || !strings.Contains(s.Preview, "Add first sample") {
 		t.Fatal(s)

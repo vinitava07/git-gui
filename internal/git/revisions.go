@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -56,6 +57,18 @@ func parseRevisionFiles(out string) ([]File, error) {
 func RevisionDiff(ctx context.Context, root, id, path string) (string, error) {
 	out, err := run(ctx, root, "diff-tree", "--root", "--no-commit-id", "--first-parent", "-m", "-r", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", id, "--", path)
 	return out, err
+}
+
+func ClearStashes(ctx context.Context, root string, expected []Revision) error {
+	current, err := Revisions(ctx, root, Stashes)
+	if err != nil {
+		return err
+	}
+	if len(expected) == 0 || !slices.Equal(current, expected) {
+		return fmt.Errorf("The stash list changed. Review it before clearing all stashes.")
+	}
+	_, err = run(ctx, root, "stash", "clear")
+	return err
 }
 
 func UseStash(ctx context.Context, root, action string, stash Revision, restoreIndex bool) error {

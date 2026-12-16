@@ -58,7 +58,13 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	c.operationCancel = cancel
-	paths := c.marks.paths(c.state.Files)
+	var paths []string
+	if action == toggle {
+		paths = c.marks.paths(c.listedFiles())
+	}
+	if action == commit || action == integrate {
+		ctx = git.WithIdentity(ctx, c.profiles.current(c.state.Root))
+	}
 	target := c.fileMenu.file
 	revisions := c.revisions.data
 	restoreStashIndex := c.revisions.restoreIndex.Value
@@ -101,6 +107,8 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 			err = git.Push(ctx, s.Root)
 		case action == publishRemote:
 			err = git.Publish(ctx, s.Root, remoteName)
+		case action == stashClear:
+			err = git.ClearStashes(ctx, s.Root, revisions.entries)
 		case action == stashApply || action == stashPop || action == stashDrop:
 			err = git.UseStash(ctx, s.Root, stashVerb(action), revisions.selected, restoreStashIndex)
 		case action == toggle:
@@ -222,6 +230,8 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 			c.notice = "Git operation complete."
 		case pushRemote, publishRemote:
 			c.notice = "Push complete."
+		case stashClear:
+			c.notice = "All stashes cleared."
 		case stashApply, stashPop, stashDrop:
 			c.notice = "Stash updated."
 			if r.action == stashApply {
@@ -277,6 +287,9 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 	}
 	if r.data.Root != "" && r.data.Root != c.state.Root {
 		c.rememberRepository(r.data.Root)
+	}
+	if c.status.Root != r.status.Root {
+		c.search = fileSearch{}
 	}
 	c.status = r.status
 	c.applyOperationTab(r, navigated)

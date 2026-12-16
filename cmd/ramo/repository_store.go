@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"ramo/internal/git"
 	"runtime"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ func (c *client) rememberRepository(path string) {
 }
 
 func (c *client) removeRepository(path string) {
+	c.profiles.selectProfile(path, git.Identity{})
 	c.repositories = slices.DeleteFunc(c.repositories, func(saved string) bool { return sameRepository(saved, path) })
 	if sameRepository(c.lastRepo, path) {
 		c.lastRepo = ""
@@ -40,6 +42,12 @@ func (c *client) removeRepository(path string) {
 
 func (c *client) replaceRepository(previous, path string) {
 	if previous != "" && !sameRepository(previous, path) {
+		if id := c.profiles.current(previous); id.Name != "" {
+			c.profiles.selectProfile(previous, git.Identity{})
+			if c.profiles.current(path).Name == "" {
+				c.profiles.selectProfile(path, id)
+			}
+		}
 		c.repositories = slices.DeleteFunc(c.repositories, func(saved string) bool { return sameRepository(saved, previous) })
 	}
 	c.rememberRepository(path)

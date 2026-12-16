@@ -175,6 +175,22 @@ func TestPublishSwitchHistoryAndStashes(t *testing.T) {
 	if err := UseStash(ctx, repo, "drop", stashes[0], false); err != nil {
 		t.Fatal(err)
 	}
+	for _, text := range []string{"first", "second"} {
+		write(text)
+		if err := StashFile(ctx, repo, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ClearStashes(ctx, repo, stashes); err == nil {
+		t.Fatal("cleared an outdated list")
+	}
+	current, err := Revisions(ctx, repo, Stashes)
+	if err != nil || len(current) != 2 {
+		t.Fatal(current, err)
+	}
+	if err := ClearStashes(ctx, repo, current); err != nil {
+		t.Fatal(err)
+	}
 	if remaining, _ := Revisions(ctx, repo, Stashes); len(remaining) != 0 {
 		t.Fatal(remaining)
 	}

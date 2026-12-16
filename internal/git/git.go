@@ -41,6 +41,20 @@ func (b *output) Write(p []byte) (int, error) {
 func run(ctx context.Context, dir string, args ...string) (string, error) {
 	return runInput(ctx, dir, "", args...)
 }
+
+type Identity struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+type identityKey struct{}
+
+func WithIdentity(ctx context.Context, id Identity) context.Context {
+	if id.Name == "" || id.Email == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, identityKey{}, id)
+}
+
 func gitCommand(ctx context.Context, dir, input string, args ...string) *exec.Cmd {
 	options := []string{"--no-pager", "--no-optional-locks", "-c", "color.ui=false", "-c", "core.quotePath=false"}
 	// Stash passes its own pathspecs to Git when cleaning up untracked files.
@@ -54,6 +68,12 @@ func gitCommand(ctx context.Context, dir, input string, args ...string) *exec.Cm
 		cmd.Stdin = strings.NewReader(input)
 	}
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "LANGUAGE=en", "GIT_TERMINAL_PROMPT=0")
+	if id, ok := ctx.Value(identityKey{}).(Identity); ok {
+		cmd.Env = append(cmd.Env, "GIT_COMMITTER_NAME="+id.Name, "GIT_COMMITTER_EMAIL="+id.Email)
+		if args[0] == "commit" || args[0] == "merge" {
+			cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME="+id.Name, "GIT_AUTHOR_EMAIL="+id.Email)
+		}
+	}
 	hide(cmd)
 	return cmd
 }
@@ -78,6 +98,9 @@ func runInput(ctx context.Context, dir, input string, args ...string) (string, e
 	}
 	s := out.String()
 	if len(s) > limit {
+		if len(args) > 1 && args[0] == "stash" && args[1] == "list" {
+			return "", fmt.Errorf("Stash list exceeds 512 KiB.")
+		}
 		if args[0] == "for-each-ref" {
 			return "", fmt.Errorf("Branch list exceeds 512 KiB.")
 		}

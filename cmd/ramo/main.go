@@ -41,6 +41,8 @@ type selection struct {
 	err      error
 }
 type client struct {
+	profiles                 profileManager
+	search                   fileSearch
 	integration              integrationUI
 	light                    bool
 	lastRepo                 string
@@ -115,6 +117,7 @@ const (
 	stashApply                  = -6
 	stashPop                    = -7
 	stashDrop                   = -8
+	stashClear           action = -21
 	pullRemote                  = 12
 	changeLayout                = 7
 	branches                    = 8
@@ -193,6 +196,12 @@ func (c *client) update(g layout.Context) {
 		}
 	default:
 	}
+	if c.updateProfiles(g) {
+		return
+	}
+	if (c.view == git.Changes || c.view == git.Staged) && !c.browser.open && !c.library.open && !c.fileMenu.open && !c.publish.open {
+		c.updateSearch(g)
+	}
 	c.updatePullRequest(g)
 	actionsBlocked := wasBusy || c.busy
 	if c.integration.prompt != "" {
@@ -245,11 +254,7 @@ func (c *client) update(g layout.Context) {
 		case changeTheme:
 			c.toggleTheme()
 		case selectAll:
-			if len(c.marks.checked) == len(c.state.Files) {
-				c.marks = marks{}
-			} else {
-				c.marks.selectAll(c.state.Files)
-			}
+			c.toggleListed()
 		case branches:
 			if c.browser.open {
 				c.browser.close()
@@ -276,7 +281,7 @@ func (c *client) update(g layout.Context) {
 		case 2, 3:
 			c.switchTab(git.View(i - 2))
 		case toggle:
-			if len(c.marks.checked) > 0 {
+			if c.checkedCount() > 0 {
 				c.load("", toggle)
 			}
 		case commit:
@@ -295,7 +300,8 @@ func (c *client) update(g layout.Context) {
 		return
 	}
 	first, end := c.visibleFileRows()
-	for i := first; i < end; i++ {
+	for row := first; row < end; row++ {
+		i := c.fileIndex(row)
 		item := &c.items[i]
 		click, box := item.box.Update(g)
 		if !box {
@@ -309,7 +315,7 @@ func (c *client) update(g layout.Context) {
 			c.load(c.state.Files[i].Path, openFile)
 			return
 		}
-		c.marks.apply(c.state.Files, i, click.Modifiers, box)
+		c.marks.apply(c.listedFiles(), row, click.Modifiers, box)
 		c.preview(c.state.Files[i].Path)
 	}
 }

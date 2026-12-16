@@ -138,7 +138,7 @@ func (c *client) button(i action, s string) layout.FlexChild {
 			(i == pushRemote && !c.canPush()) ||
 			((i == stashes || i == branches) && c.state.Root == "") ||
 			(i == commit && !c.canCommit()) ||
-			(i == toggle && len(c.marks.checked) == 0)
+			(i == toggle && c.checkedCount() == 0)
 		if disabled {
 			g = g.Disabled()
 			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border

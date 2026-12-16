@@ -13,7 +13,13 @@ Open **Repositories** from the toolbar. Click a saved repository to switch to it
 
 Choose **Clone…**, enter an HTTP, HTTPS, or SSH Git URL, then choose a parent folder. Ramo creates a new child folder named after the repository, opens the clone, and adds it to the list. Git uses the credentials configured on your machine. The destination folder must have a new name within the selected parent.
 
+## Commit profiles
+
+Click **Author · Git default** above the commit message in **Changes** or **Staged**. Enter a name and email, then click **Save and use**. Open the same button to switch profiles or return to **Use Git default**. Ramo stores profiles locally and remembers your selection per repository. The selected profile supplies the author and committer for new commits. Git credentials for remote operations are managed separately.
+
 ## Review and commit
+
+Search filenames or paths in **Changes** and **Staged**, and combine the search with **All**, **New**, **Modified**, or **Deleted**. Select all and staging actions apply to visible results. Clearing a filter reveals previous checks. Committing includes all staged files, even those hidden by a filter.
 
 1. Click a filename in **Changes** to select just that file and preview its diff.
 2. Toggle the **Select all** checkbox to change the entire list without staging files. Use checkboxes or **Ctrl+click** to toggle individual files. **Shift+click** selects a range in either direction. **Ctrl+Shift+click** adds a range to the selection.

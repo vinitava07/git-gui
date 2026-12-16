@@ -42,24 +42,28 @@ func (c *client) sidebar(g ctx) dim {
 	if s.StagedCount == 0 {
 		commitLabel = "No staged changes"
 	}
-	return c.commitFormSplit.layout(g, c.colors, layout.Vertical, .64, 155, 128,
+	return c.commitFormSplit.layout(g, c.colors, layout.Vertical, .60, 185, 160,
 		c.box(func(g ctx) dim {
 			return vertical.Layout(g,
 				layout.Rigid(func(g ctx) dim {
 					return layout.Inset{Left: 4, Right: 4, Bottom: 4}.Layout(g, func(g ctx) dim {
-						return horizontal.Layout(g, layout.Flexed(1, c.title(title, 15, c.colors.ink)), layout.Rigid(c.label(fmt.Sprintf("%d selected", len(c.marks.checked)), 12, c.colors.muted)))
+						return horizontal.Layout(g, layout.Flexed(1, c.title(title, 15, c.colors.ink)), layout.Rigid(c.label(fmt.Sprintf("%d selected", c.checkedCount()), 12, c.colors.muted)))
 					})
 				}),
-				layout.Rigid(c.selectionTools),
+				layout.Rigid(c.filterBar), layout.Rigid(c.statusFilters),
 				layout.Flexed(1, func(g ctx) dim {
 					if len(s.Files) == 0 {
 						return layout.Center.Layout(g, c.label("No files in this view", 14, c.colors.muted))
 					}
-					return material.List(c.theme, &c.lists[0]).Layout(g, len(s.Files), c.file)
-				}), c.button(toggle, fmt.Sprintf("%s selected (%d)", action, len(c.marks.checked))))
+					files := c.listedFiles()
+					if len(files) == 0 {
+						return layout.Center.Layout(g, c.label("No matching files", 14, c.colors.muted))
+					}
+					return material.List(c.theme, &c.lists[0]).Layout(g, len(files), func(g ctx, row int) dim { return c.file(g, c.fileIndex(row)) })
+				}), c.button(toggle, fmt.Sprintf("%s selected (%d)", action, c.checkedCount())))
 		}),
 		c.box(func(g ctx) dim {
-			return vertical.Layout(g, layout.Rigid(c.title("Commit message", 15, c.colors.ink)),
+			return vertical.Layout(g, layout.Rigid(c.profileButton),
 				layout.Rigid(c.label("Includes every staged file", 12, c.colors.muted)),
 				layout.Flexed(1, func(g ctx) dim {
 					g.Constraints.Min = g.Constraints.Max
@@ -203,6 +207,10 @@ func (c *client) draw(g ctx) {
 	c.theme.ContrastFg = rgb(c.colors.panel)
 	c.theme.Fg = rgb(c.colors.ink)
 	c.theme.ContrastBg = rgb(c.colors.ink)
+	if c.profiles.open {
+		c.profilePanel(g)
+		return
+	}
 	padding(0, 8, func(g ctx) dim {
 		return vertical.Layout(g, layout.Rigid(func(g ctx) dim { d := c.top(g); c.browser.y = g.Dp(8) + d.Size.Y; return d }), layout.Rigid(func(g ctx) dim { d := c.tabs(g); c.browser.y += d.Size.Y; return d }),
 			layout.Rigid(c.activityBar), layout.Rigid(c.integrationBar),

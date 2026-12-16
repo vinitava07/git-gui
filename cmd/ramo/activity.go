@@ -61,6 +61,8 @@ func actionActivity(action action, view git.View, branchAction branchOperation) 
 		return "Applying stash…"
 	case stashPop:
 		return "Popping stash…"
+	case stashClear:
+		return "Clearing all stashes…"
 	case stashDrop:
 		return "Dropping stash…"
 	case discardFile:
@@ -117,40 +119,43 @@ func (c *client) activityBar(g ctx) dim {
 		if message == "" {
 			return layout.E.Layout(g, c.pullRequestStatus)
 		}
-		return surface(bg, c.colors.border, 4, padding(12, 4, func(g ctx) dim {
-			return horizontal.Layout(g,
-				layout.Rigid(func(g ctx) dim {
-					if !c.busy {
-						return dim{}
-					}
-					loader := material.Loader(c.theme)
-					return layout.Inset{Right: 8}.Layout(g, func(g ctx) dim {
-						size := g.Dp(16)
-						g.Constraints = layout.Exact(image.Pt(size, size))
-						return loader.Layout(g)
-					})
-				}),
-				layout.Flexed(1, c.title(message, 14, fg)),
-				layout.Rigid(func(g ctx) dim {
-					if c.busy || c.errorDetail == "" {
-						return dim{}
-					}
-					return c.branchButton(&c.detailsButton, "Details", true)(g)
-				}),
-				layout.Rigid(func(g ctx) dim {
-					if c.busy {
-						return dim{}
-					}
-					return c.dismissNotice.Layout(g, func(g ctx) dim {
-						semantic.LabelOp("Dismiss status message").Add(g.Ops)
-						buttonBG := bg
-						if c.dismissNotice.Hovered() || g.Focused(&c.dismissNotice) {
-							buttonBG = c.colors.selected
+		return surface(bg, c.colors.border, 4, padding(12, 0, func(g ctx) dim {
+			return layout.W.Layout(g, func(g ctx) dim {
+				g.Constraints.Min.X = g.Constraints.Max.X
+				return horizontal.Layout(g,
+					layout.Rigid(func(g ctx) dim {
+						if !c.busy {
+							return dim{}
 						}
-						return surface(buttonBG, 0, 4, padding(6, 6, glyph(dismissIcon, 16, c.colors.ink)))(g)
-					})
-				}),
-				layout.Rigid(c.pullRequestStatus))
+						loader := material.Loader(c.theme)
+						return layout.Inset{Right: 8}.Layout(g, func(g ctx) dim {
+							size := g.Dp(16)
+							g.Constraints = layout.Exact(image.Pt(size, size))
+							return loader.Layout(g)
+						})
+					}),
+					layout.Flexed(1, c.title(message, 14, fg)),
+					layout.Rigid(func(g ctx) dim {
+						if c.busy || c.errorDetail == "" {
+							return dim{}
+						}
+						return c.branchButton(&c.detailsButton, "Details", true)(g)
+					}),
+					layout.Rigid(func(g ctx) dim {
+						if c.busy {
+							return dim{}
+						}
+						return c.dismissNotice.Layout(g, func(g ctx) dim {
+							semantic.LabelOp("Dismiss status message").Add(g.Ops)
+							buttonBG := bg
+							if c.dismissNotice.Hovered() || g.Focused(&c.dismissNotice) {
+								buttonBG = c.colors.selected
+							}
+							return surface(buttonBG, 0, 4, padding(6, 6, glyph(dismissIcon, 16, c.colors.ink)))(g)
+						})
+					}),
+					layout.Rigid(c.pullRequestStatus))
+			})
 		}))(g)
 	})
 }

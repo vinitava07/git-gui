@@ -69,6 +69,16 @@ func TestRevisionViews(t *testing.T) {
 	if c.revisions.confirmDrop || c.busy {
 		t.Fatal("cancel must close confirmation")
 	}
+	c.revisions.clearAll.Click()
+	c.update(g)
+	if !c.revisions.confirmClear || c.busy {
+		t.Fatal("clear all must wait for confirmation")
+	}
+	c.revisions.cancel.Click()
+	c.update(g)
+	if c.revisions.confirmClear || c.busy {
+		t.Fatal("cancel should leave stashes intact")
+	}
 }
 
 func TestUncommitConfirmationAndStagedTransition(t *testing.T) {
