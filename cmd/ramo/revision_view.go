@@ -16,6 +16,16 @@ func commitTab(view git.View) bool {
 }
 func revisionTab(view git.View) bool { return commitTab(view) || view == git.Stashes }
 
+func (c *client) committedCount() int {
+	if c.view == git.Committed {
+		return len(c.revisions.data.entries)
+	}
+	if cached := c.tabCache.entries[git.Committed]; cached != nil {
+		return len(cached.revisions.entries)
+	}
+	return c.status.Ahead
+}
+
 type revisionData struct {
 	loading, stash  bool
 	entries         []git.Revision

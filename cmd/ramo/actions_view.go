@@ -21,6 +21,20 @@ func actionStatus(status, conclusion string) string {
 	return strings.ReplaceAll(status, "_", " ")
 }
 
+func (c *client) actionStatusColor(status, conclusion string) uint32 {
+	if conclusion != "" {
+		status = conclusion
+	}
+	switch strings.ToLower(status) {
+	case "success":
+		return c.colors.added
+	case "failure", "failed", "timed_out", "startup_failure", "action_required":
+		return c.colors.removed
+	default:
+		return c.colors.muted
+	}
+}
+
 func (c *client) actionsPanel(g ctx) dim {
 	a := &c.actions
 	ready := a.cancelRequest == nil
@@ -153,11 +167,12 @@ func (c *client) actionRows(g ctx) dim {
 		if r.Status != "completed" {
 			end = time.Now()
 		}
-		detail := actionStatus(r.Status, r.Conclusion) + " · " + r.Branch
+		status := actionStatus(r.Status, r.Conclusion)
+		detail := r.Branch
 		if !r.Started.IsZero() && !end.Before(r.Started) {
 			detail += " · " + end.Sub(r.Started).Round(time.Second).String()
 		}
-		row := c.revisionRow(g, &a.rows[i], fmt.Sprintf("%s #%d · %s", r.Name, r.Number, r.Title), detail, r.ID == a.run.ID)
+		row := c.actionRunRow(g, &a.rows[i], fmt.Sprintf("%s #%d · %s", r.Name, r.Number, r.Title), status, detail, r.Status, r.Conclusion, r.ID == a.run.ID)
 		if g.Enabled() {
 			defer clip.Rect{Max: row.Size}.Push(g.Ops).Pop()
 			defer pointer.PassOp{}.Push(g.Ops).Pop()
@@ -165,6 +180,24 @@ func (c *client) actionRows(g ctx) dim {
 		}
 		return row
 	})
+}
+
+func (c *client) actionRunRow(g ctx, button *widget.Clickable, title, status, detail, runStatus, conclusion string, selected bool) dim {
+	bg := c.colors.panel
+	if selected || button.Hovered() {
+		bg = c.colors.selected
+	}
+	g.Constraints.Min.X = g.Constraints.Max.X
+	return button.Layout(g, surface(bg, 0, 4, padding(6, 6, func(g ctx) dim {
+		return vertical.Layout(g,
+			layout.Rigid(c.title(title, 14, c.colors.ink)),
+			layout.Rigid(func(g ctx) dim {
+				return horizontal.Layout(g,
+					layout.Rigid(c.label(status, 12, c.actionStatusColor(runStatus, conclusion))),
+					layout.Flexed(1, c.label(" · "+detail, 12, c.colors.muted)))
+			}),
+		)
+	})))
 }
 
 func (c *client) workflowField(ed *widget.Editor, hint string) layout.Widget {
@@ -208,7 +241,11 @@ func (c *client) actionDetails(g ctx) dim {
 	}
 	return vertical.Layout(g,
 		layout.Rigid(c.title(fmt.Sprintf("%s #%d", r.Name, r.Number), 16, c.colors.ink)),
-		layout.Rigid(padding(2, 5, c.label(r.Branch+" · "+r.Event+" · "+actionStatus(r.Status, r.Conclusion), 13, c.colors.muted))),
+		layout.Rigid(padding(2, 5, func(g ctx) dim {
+			return horizontal.Layout(g,
+				layout.Flexed(1, c.label(r.Branch+" · "+r.Event, 13, c.colors.muted)),
+				layout.Rigid(c.label(actionStatus(r.Status, r.Conclusion), 13, c.actionStatusColor(r.Status, r.Conclusion))))
+		})),
 		layout.Rigid(func(g ctx) dim {
 			if r.Status != "completed" {
 				return c.branchButton(&a.cancel, "Cancel run…", ready)(g)
@@ -224,7 +261,13 @@ func (c *client) actionDetails(g ctx) dim {
 				i--
 				if i < len(a.jobs) {
 					job := a.details.Jobs[i]
-					return horizontal.Layout(g, layout.Flexed(1, c.label(job.Name+" · "+actionStatus(job.Status, job.Conclusion), 13, c.colors.ink)), layout.Rigid(c.branchButton(&a.jobs[i], "View logs", ready && job.Status == "completed")))
+					return horizontal.Layout(g,
+						layout.Flexed(1, func(g ctx) dim {
+							return horizontal.Layout(g,
+								layout.Flexed(1, c.label(job.Name, 13, c.colors.ink)),
+								layout.Rigid(c.label(actionStatus(job.Status, job.Conclusion), 13, c.actionStatusColor(job.Status, job.Conclusion))))
+						}),
+						layout.Rigid(c.branchButton(&a.jobs[i], "View logs", ready && job.Status == "completed")))
 				}
 				i -= len(a.jobs)
 				if i == 0 {

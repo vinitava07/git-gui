@@ -213,7 +213,7 @@ func (c *client) tabs(g ctx) dim {
 			c.button(3, fmt.Sprintf("Staged   %d", s.StagedCount)), divider,
 			c.button(submodules, "Submodules"), divider,
 			c.button(4, "History"), divider,
-			c.button(committed, "Committed"), divider,
+			c.button(committed, fmt.Sprintf("Committed   %d", c.committedCount())), divider,
 			c.button(stashes, "Stashes"), divider, c.button(actionsTab, "Actions"),
 			layout.Flexed(1, func(g ctx) dim { return dim{Size: image.Pt(g.Constraints.Max.X, 0)} }),
 			c.button(branches, c.branchTitle()))
