@@ -23,7 +23,7 @@ Choose **Clone…**, enter an HTTP, HTTPS, or SSH Git URL, then choose a parent 
 
 In **History**, choose **Commit graph** to see commit dots joined by colored branch and merge lines. The graph covers up to 100 commits across local branches, remote-tracking branches, and tags. Select a commit to inspect its changed files and diff. Use **Commit list** to return to the regular history.
 
-Ramo checks for external edits about every three seconds while a repository is open. **Changes** and **Staged** update automatically, including the selected diff. Checked files that are still in the list and your commit draft are preserved. Staging and committing remain explicit actions.
+Ramo checks for external edits about every ten seconds while focused and every thirty seconds in the background. Returning to the window triggers a refresh. **Changes** and **Staged** remember their own selections and scroll positions when you switch tabs. A commit includes every staged file, including files staged outside Ramo.
 
 While a repository operation runs, you can still switch tabs, browse files and commits, and resize the panes. Repository actions become available again when the operation finishes.
 

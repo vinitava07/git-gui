@@ -8,6 +8,24 @@ import (
 	"ramo/internal/git"
 )
 
+func TestRefreshFailurePreservesLastGoodSnapshot(t *testing.T) {
+	status := git.Snapshot{Root: "repo", ChangedCount: 1}
+	c := client{status: status, state: status, generation: 2}
+	now := time.Now()
+	c.applyRefresh(autoRefreshResult{generation: 1, err: "old failure"}, now)
+	if c.refresh.failure != "" {
+		t.Fatal("stale error was shown")
+	}
+	c.applyRefresh(autoRefreshResult{generation: 2, err: "timeout"}, now)
+	if c.refresh.failure != "timeout" || c.state.Root != "repo" {
+		t.Fatal("failure should preserve the current repository")
+	}
+	c.applyRefresh(autoRefreshResult{generation: 2, status: status, files: status}, now)
+	if c.refresh.failure != "" || !c.refresh.lastSuccess.Equal(now) {
+		t.Fatal("successful refresh should clear the warning")
+	}
+}
+
 func TestAutoRefreshPreservesReviewState(t *testing.T) {
 	status := git.Snapshot{Root: "repo", ChangedCount: 2, Files: []git.File{
 		{Path: "a.txt", Code: " M"}, {Path: "b.txt", Code: " M"},

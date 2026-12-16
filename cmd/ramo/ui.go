@@ -60,6 +60,7 @@ func (c *client) sidebar(g ctx) dim {
 		}),
 		c.box(func(g ctx) dim {
 			return vertical.Layout(g, layout.Rigid(c.title("Commit message", 15, c.colors.ink)),
+				layout.Rigid(c.label("Includes every staged file", 12, c.colors.muted)),
 				layout.Flexed(1, func(g ctx) dim {
 					g.Constraints.Min = g.Constraints.Max
 					ed := material.Editor(c.theme, &c.message, "Describe your changes")

@@ -1,7 +1,11 @@
 package main
 
 import (
+	"gioui.org/io/clipboard"
 	"image"
+	"io"
+	"regexp"
+	"strings"
 
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -20,7 +24,7 @@ const (
 	outcomeFailure
 )
 
-func actionActivity(action action, view git.View, branchAction string) string {
+func actionActivity(action action, view git.View, branchAction branchOperation) string {
 	switch branchAction {
 	case "Create":
 		return "Creating branch…"
@@ -68,8 +72,36 @@ func actionActivity(action action, view git.View, branchAction string) string {
 	}
 }
 
+var remoteURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s<>'"]+`)
+
+func (c *client) updateErrorDetails(g ctx) {
+	if c.detailsButton.Clicked(g) {
+		c.showErrorDetail = !c.showErrorDetail
+	}
+	if c.copyError.Clicked(g) && c.errorDetail != "" {
+		g.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(c.errorDetail))})
+	}
+}
+
 func (c *client) activityBar(g ctx) dim {
+	if c.showErrorDetail && c.errorDetail != "" && !c.busy {
+		return vertical.Layout(g,
+			layout.Rigid(c.branchButton(&c.detailsButton, "Close details", true)),
+			layout.Rigid(c.branchButton(&c.copyError, "Copy error", true)),
+			layout.Rigid(func(g ctx) dim {
+				label := material.Label(c.theme, 13, c.errorDetail)
+				label.MaxLines = 5
+				label.Color = rgb(c.colors.ink)
+				return label.Layout(g)
+			}))
+	}
 	message := c.notice
+	if message == "" && c.refresh.failure != "" {
+		message = "Automatic refresh failed. Use Refresh to retry."
+		if !c.refresh.lastSuccess.IsZero() {
+			message += " Last updated " + c.refresh.lastSuccess.Format("15:04:05") + "."
+		}
+	}
 	bg, fg := c.colors.raised, c.colors.ink
 	switch {
 	case c.busy:
@@ -99,6 +131,12 @@ func (c *client) activityBar(g ctx) dim {
 					})
 				}),
 				layout.Flexed(1, c.title(message, 14, fg)),
+				layout.Rigid(func(g ctx) dim {
+					if c.busy || c.errorDetail == "" {
+						return dim{}
+					}
+					return c.branchButton(&c.detailsButton, "Details", true)(g)
+				}),
 				layout.Rigid(func(g ctx) dim {
 					if c.busy {
 						return dim{}

@@ -53,7 +53,8 @@ func (c *client) updateFileMenu(g ctx) bool {
 		}
 		return true
 	}
-	for i := range c.items {
+	first, end := c.visibleFileRows()
+	for i := first; i < end; i++ {
 		for {
 			raw, ok := g.Event(pointer.Filter{Target: &c.items[i].context, Kinds: pointer.Press})
 			if !ok {

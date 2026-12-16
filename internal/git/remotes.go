@@ -25,6 +25,8 @@ const (
 	BranchFetched BranchSyncResult = iota
 	BranchPulled
 	BranchUpstreamMissing
+	BranchUpToDate
+	BranchAhead
 )
 
 // SyncBranch fetches once and fast-forwards the branch from its freshly fetched
@@ -54,7 +56,19 @@ func SyncBranch(ctx context.Context, root, expectedBranch string) (BranchSyncRes
 		}
 		return BranchUpstreamMissing, nil
 	}
-	if _, err := run(ctx, root, "-c", "submodule.recurse=false", "merge", "--ff-only", "--no-autostash", "--", strings.TrimSpace(upstream)); err != nil {
+	upstream = strings.TrimSpace(upstream)
+	counts, err := run(ctx, root, "rev-list", "--left-right", "--count", "HEAD..."+upstream)
+	if err != nil {
+		return BranchFetched, err
+	}
+	aheadBehind := strings.Fields(counts)
+	if len(aheadBehind) == 2 && aheadBehind[1] == "0" {
+		if aheadBehind[0] == "0" {
+			return BranchUpToDate, nil
+		}
+		return BranchAhead, nil
+	}
+	if _, err := run(ctx, root, "-c", "submodule.recurse=false", "merge", "--ff-only", "--no-autostash", "--", upstream); err != nil {
 		return BranchFetched, fmt.Errorf("Fast-forward failed: %w", err)
 	}
 	return BranchPulled, nil

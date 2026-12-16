@@ -1,0 +1,327 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"gioui.org/layout"
+	"ramo/internal/git"
+	"strings"
+	"time"
+)
+
+func (c *client) load(path string, action action) {
+	c.runAction(path, action, branchEdit{})
+}
+
+func (c *client) runAction(path string, action action, edit branchEdit) {
+	c.runRepositoryAction(path, action, edit, moduleEdit{})
+}
+
+func (c *client) runRepositoryAction(path string, action action, edit branchEdit, module moduleEdit) {
+	if action == openFile {
+		root := c.state.Root
+		go func() {
+			c.results <- result{action: openFile, err: openWorkingFile(root, path)}
+			c.win.Invalidate()
+		}()
+		return
+	}
+	if c.busy {
+		return
+	}
+	if c.refresh.cancel != nil {
+		c.refresh.cancel()
+	}
+	c.fileMenu.open = false
+	if edit.kind == "" {
+		c.browser.close()
+	}
+	c.busy = true
+	c.activity = actionActivity(action, c.view, edit.kind)
+	if module.action != 0 {
+		c.activity = module.progress()
+		c.modules.err = nil
+		c.moduleOperationErr = nil
+	}
+	c.notice = ""
+	c.showErrorDetail = false
+	c.remoteOutcome = outcomeNeutral
+	c.publish.open = false
+	timeout := 30 * time.Second
+	if isRemoteAction(action) || module.action == git.AddSubmodule ||
+		module.action == git.UpdateSubmodule || module.action == git.UpdateAllSubmodules {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	c.operationCancel = cancel
+	paths := c.marks.paths(c.state.Files)
+	target := c.fileMenu.file
+	revisions := c.revisions.data
+	restoreStashIndex := c.revisions.restoreIndex.Value
+	remoteName := c.publish.remote
+	checkedOutBranch := c.remote.Branch
+	s, v, dir, msg := c.state, c.view, c.dir, c.message.Text()
+	generation := c.generation
+	go func() {
+		defer cancel()
+		var err error
+		var uncommitMessage string
+		var branchStashed bool
+		var branchSync git.BranchSyncResult
+
+		switch {
+		case module.action != 0:
+			err = git.EditSubmodule(ctx, s.Root, module.action, module.path, module.remote)
+		case edit.kind == "Switch":
+			branchStashed, err = git.SwitchBranchWithChanges(ctx, s.Root, git.Branch{Name: edit.target, Remote: edit.remote}, edit.switchMode)
+		case edit.kind != "":
+			err = edit.run(ctx, s.Root)
+		case action == uncommit:
+			uncommitMessage, err = git.Uncommit(ctx, s.Root, revisions.selected.ID)
+			if err == nil {
+				v = git.Staged
+			}
+		case action == stashFile:
+			err = git.StashFile(ctx, s.Root, target.Path)
+		case action == discardFile:
+			err = git.DiscardFile(ctx, s.Root, target)
+		case action == fetchRemote:
+			err = git.Fetch(ctx, s.Root)
+		case action == syncAfterSwitch || action == syncAfterStashSwitch:
+			branchSync, err = git.SyncBranch(ctx, s.Root, checkedOutBranch)
+		case action == pullRemote:
+			err = git.Pull(ctx, s.Root)
+		case action == pushRemote:
+			err = git.Push(ctx, s.Root)
+		case action == publishRemote:
+			err = git.Publish(ctx, s.Root, remoteName)
+		case action == stashApply || action == stashPop || action == stashDrop:
+			err = git.UseStash(ctx, s.Root, stashVerb(action), revisions.selected, restoreStashIndex)
+		case action == toggle:
+			err = git.Toggle(ctx, s, v, paths)
+		case action == commit:
+			err = git.Commit(ctx, s.Root, msg)
+		}
+		if isRemoteAction(action) || module.action != 0 {
+			if ctx.Err() != nil {
+				if err == nil {
+					err = ctx.Err()
+				}
+				// Refresh with a fresh deadline after a remote operation times out.
+				var cancelReload context.CancelFunc
+				ctx, cancelReload = context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancelReload()
+			}
+		}
+		var status git.Snapshot
+		if action == toggle {
+			status = git.ReadStatusAtRoot(ctx, s.Root)
+		} else {
+			status = git.ReadStatus(ctx, dir)
+		}
+		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
+		r := result{generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
+		if status.Root != "" && action != toggle {
+			r.branches, r.branchErr = git.Branches(ctx, status.Root)
+			r.remote = git.RemoteStatus(ctx, status.Root)
+		}
+		c.results <- r
+		c.win.Invalidate()
+	}()
+}
+
+func (c *client) applyRepositoryResult(r result, now time.Time) bool {
+	if r.action == openFile {
+		if r.err != nil {
+			c.notice = "Could not open file."
+			c.errorDetail = remoteURL.ReplaceAllString(r.err.Error(), "[remote URL]")
+		}
+		return false
+	}
+	c.busy = false
+	c.showErrorDetail = false
+	c.errorDetail = ""
+	if r.err != nil {
+		c.errorDetail = remoteURL.ReplaceAllString(r.err.Error(), "[remote URL]")
+	}
+	if c.status.Root != r.status.Root {
+		c.lastFetch = time.Time{}
+	}
+	if r.err == nil {
+		switch r.action {
+		case fetchRemote, pullRemote, syncAfterSwitch, syncAfterStashSwitch:
+			c.lastFetch = now
+		}
+	}
+	if r.err == nil && r.status.Root != "" {
+		c.refresh.failure = ""
+		c.refresh.lastSuccess = now
+	}
+	if c.status.Root != r.status.Root || c.status.Branch != r.status.Branch {
+		c.reviewPositions = [2]reviewPosition{}
+	}
+	c.operationCancel = nil
+	navigated := c.generation != r.generation
+	c.stopPreview()
+	if r.action == toggle {
+		c.tabCache.entries[git.Changes] = nil
+		c.tabCache.entries[git.Staged] = nil
+		c.tabCache.entries[git.SubmoduleView] = nil
+	} else {
+		c.tabCache.clear()
+	}
+	if r.action == reload || isRemoteAction(r.action) {
+		c.pullRequest.refresh()
+	}
+	if isRemoteAction(r.action) {
+		c.remoteReadyAt = now.Add(time.Second)
+		c.remoteOutcome = outcomeSuccess
+		if r.err != nil {
+			c.remoteOutcome = outcomeFailure
+		}
+	}
+	if r.uncommitted {
+		if !navigated {
+			c.view = r.view
+			c.lists[0].Position = layout.Position{}
+			c.marks = marks{}
+		}
+		if strings.TrimSpace(c.message.Text()) == "" {
+			c.message.SetText(r.uncommitMessage)
+		}
+		c.notice = "Commit undone. Review the staged files."
+	}
+	if r.action != toggle {
+		c.browser.populate(r.branches, r.branchErr)
+		c.remote = r.remote
+	}
+
+	if r.branchEdit.kind == "Switch" && r.err == nil {
+		c.notice = "Branch switched."
+		if r.branchStashed {
+			c.notice = "Branch switched. Changes saved in Stashes."
+		}
+	}
+	if r.branchEdit.kind != "" && r.branchEdit.kind != "Switch" {
+		if r.err == nil {
+			c.browser.form.reset()
+			c.notice = "Branch updated."
+		} else {
+			c.browser.form.err = r.err.Error()
+		}
+	}
+	if r.err == nil {
+		switch r.action {
+		case pushRemote, publishRemote:
+			c.notice = "Push complete."
+		case stashApply, stashPop, stashDrop:
+			c.notice = "Stash updated."
+			if r.action == stashApply {
+				c.notice = "Stash applied. Review Changes."
+			}
+			if r.action == stashPop {
+				c.notice = "Stash popped. Review Changes."
+			}
+			if r.action == stashDrop {
+				c.notice = "Stash dropped."
+			}
+		case fetchRemote:
+			c.notice = "Fetch complete."
+		case syncAfterSwitch, syncAfterStashSwitch:
+			switch r.branchSync {
+			case git.BranchUpToDate:
+				c.notice = "Branch switched. Already up to date."
+			case git.BranchAhead:
+				c.notice = "Branch switched. Local commits are ahead of upstream."
+			case git.BranchPulled:
+				c.notice = "Branch switched and pulled."
+			case git.BranchUpstreamMissing:
+				c.notice = "Branch switched. Its upstream is missing."
+				c.remoteOutcome = outcomeNeutral
+			default:
+				c.notice = "Branch switched and fetched. No upstream configured."
+			}
+			if r.action == syncAfterStashSwitch {
+				c.notice += " Changes saved in Stashes."
+			}
+		case pullRemote:
+			c.notice = "Pull complete."
+		case stashFile:
+			c.notice = "File changes stashed."
+		case discardFile:
+			c.notice = "Working tree changes discarded."
+		}
+	}
+	if r.action == commit && r.err == nil {
+		if c.message.Text() == r.commitMessage {
+			c.message.SetText("")
+		}
+		c.notice = "Committed locally."
+	}
+	if c.startupFallback != "" {
+		fallback := c.startupFallback
+		c.startupFallback = ""
+		if r.data.Root == "" && c.dir != fallback {
+			c.dir = fallback
+			c.load("", reload)
+			return true
+		}
+	}
+	if r.data.Root != "" && r.data.Root != c.state.Root {
+		c.rememberRepository(r.data.Root)
+	}
+	c.status = r.status
+	c.applyOperationTab(r, navigated)
+	if r.branchEdit.kind == "Switch" && r.err == nil && len(r.remote.Remotes) > 0 {
+		nextAction := action(syncAfterSwitch)
+		if r.branchStashed {
+			nextAction = syncAfterStashSwitch
+		}
+		c.load(c.state.Selected, nextAction)
+		return true
+	}
+	if r.moduleEdit.action != 0 {
+		c.moduleOperationErr = r.err
+		if c.view == git.SubmoduleView && !navigated {
+			c.modules.finish(r.moduleEdit, r.err)
+		}
+		c.notice = r.moduleEdit.completed()
+		if r.err != nil {
+			c.notice = "Submodule operation failed."
+		}
+	} else if r.branchEdit.kind == "Switch" && (errors.Is(r.err, git.ErrBranchHasChanges) ||
+		(r.err != nil && r.branchEdit.switchMode == git.MoveBranchChanges)) {
+		c.browser.open = true
+		c.browser.switchPrompt = branchSwitchPrompt{edit: r.branchEdit}
+		if !errors.Is(r.err, git.ErrBranchHasChanges) {
+			c.browser.switchPrompt.err = r.err
+		}
+	} else if errors.Is(r.err, git.ErrNothingStaged) {
+		c.notice = r.err.Error()
+	} else if r.err != nil && (r.branchEdit.kind == "" || r.branchEdit.kind == "Switch") {
+		c.notice = "Git operation failed."
+		switch r.action {
+		case fetchRemote:
+			c.notice = "Fetch failed."
+		case syncAfterSwitch, syncAfterStashSwitch:
+			c.notice = "Branch switched. Automatic sync failed."
+			if r.action == syncAfterStashSwitch {
+				c.notice += " Changes saved in Stashes."
+			}
+		case pullRemote:
+			c.notice = "Pull failed."
+		case pushRemote:
+			c.notice = "Push failed."
+		case publishRemote:
+			c.notice = "Publish failed."
+		}
+		if !navigated && c.view == r.view {
+			if revisionTab(c.view) {
+				c.revisions.data.err = r.err.Error()
+			} else if c.view == git.SubmoduleView {
+				c.modules.err = r.err
+			}
+		}
+	}
+	return false
+}

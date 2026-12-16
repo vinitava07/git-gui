@@ -119,9 +119,18 @@ func (c *client) applyOperationTab(r result, navigated bool) {
 	})
 }
 
+type reviewPosition struct {
+	path        string
+	marks       marks
+	files, diff layout.Position
+}
+
 func (c *client) switchTab(view git.View) {
 	if c.view == view {
 		return
+	}
+	if fileTab(c.view) {
+		c.reviewPositions[c.view] = reviewPosition{c.state.Selected, c.marks, c.lists[0].Position, c.lists[1].Position}
 	}
 	c.stopPreview()
 	c.browser.close()
@@ -134,10 +143,20 @@ func (c *client) switchTab(view git.View) {
 	c.modules = moduleView{}
 	if cached := c.tabCache.entries[view]; cached != nil {
 		c.applyTab(*cached)
+		if fileTab(view) {
+			c.restoreReviewPosition()
+		}
 		return
 	}
 	status := c.status
-	c.applyTab(tabData{snapshot: status.ForView(view, "")})
+	path := ""
+	if fileTab(view) {
+		path = c.reviewPositions[view].path
+	}
+	c.applyTab(tabData{snapshot: status.ForView(view, path)})
+	if fileTab(view) {
+		c.restoreReviewPosition()
+	}
 	if status.Root == "" {
 		return
 	}
@@ -153,8 +172,18 @@ func (c *client) switchTab(view git.View) {
 		c.revisions.data.loading = true
 	}
 	c.requestTab(func(ctx context.Context) tabData {
-		return readTab(ctx, status, view, "", git.Revision{}, "")
+		return readTab(ctx, status, view, path, git.Revision{}, "")
 	})
+}
+
+func (c *client) restoreReviewPosition() {
+	saved := c.reviewPositions[c.view]
+	c.marks = saved.marks
+	c.marks.retain(c.state.Files)
+	c.lists[0].Position = saved.files
+	if c.state.Selected == saved.path {
+		c.lists[1].Position = saved.diff
+	}
 }
 
 func (c *client) requestRevision(filesLoaded bool) {

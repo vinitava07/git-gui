@@ -10,6 +10,14 @@ import (
 	"ramo/internal/git"
 )
 
+func (c *client) visibleFileRows() (int, int) {
+	position := c.lists[0].Position
+	if position.Count == 0 {
+		return 0, len(c.items)
+	}
+	return max(0, position.First-1), min(len(c.items), position.First+position.Count+1)
+}
+
 type fileRow struct {
 	box, row widget.Clickable
 	context  byte

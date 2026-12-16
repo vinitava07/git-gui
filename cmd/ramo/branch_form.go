@@ -12,10 +12,13 @@ import (
 	"ramo/internal/git"
 )
 
+type branchOperation string
+
 type branchEdit struct {
-	kind, target, name string
-	remote             bool
-	switchMode         git.BranchSwitchMode
+	kind         branchOperation
+	target, name string
+	remote       bool
+	switchMode   git.BranchSwitchMode
 }
 
 func (e branchEdit) run(ctx context.Context, root string) error {
@@ -32,15 +35,16 @@ func (e branchEdit) run(ctx context.Context, root string) error {
 }
 
 type branchForm struct {
-	kind, target, err string
-	name              widget.Editor
-	confirm, cancel   widget.Clickable
-	focus             bool
+	kind            branchOperation
+	target, err     string
+	name            widget.Editor
+	confirm, cancel widget.Clickable
+	focus           bool
 }
 
 func (f *branchForm) reset() { *f = branchForm{} }
 
-func (f *branchForm) start(kind, target string) {
+func (f *branchForm) start(kind branchOperation, target string) {
 	f.reset()
 	f.kind, f.target = kind, target
 	f.name.SingleLine = true
@@ -103,6 +107,12 @@ func (c *client) branchContents(g ctx) dim {
 	if f.kind == "" {
 		return vertical.Layout(g,
 			layout.Rigid(c.branchPickerHeader),
+			layout.Rigid(func(g ctx) dim {
+				if c.lastFetch.IsZero() {
+					return dim{}
+				}
+				return padding(6, 4, c.label("Last fetched "+c.lastFetch.Format("15:04:05"), 12, c.colors.muted))(g)
+			}),
 			layout.Rigid(c.branchList))
 	}
 	message := "Create a branch from HEAD."
@@ -139,7 +149,7 @@ func (c *client) branchContents(g ctx) dim {
 			}),
 			layout.Rigid(func(g ctx) dim {
 				return horizontal.Layout(g,
-					layout.Rigid(c.branchButton(&f.confirm, f.kind, !c.busy && f.ready())),
+					layout.Rigid(c.branchButton(&f.confirm, string(f.kind), !c.busy && f.ready())),
 					layout.Rigid(c.branchButton(&f.cancel, "Cancel", !c.busy)))
 			}))
 	})(g)

@@ -1,8 +1,10 @@
 package git
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,19 +18,38 @@ type Submodule struct {
 }
 
 func Submodules(ctx context.Context, root string) ([]Submodule, error) {
-	out, err := run(ctx, root, "ls-files", "--stage", "-z")
-	if err != nil {
-		return nil, err
-	}
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	done := make(chan error, 1)
+	go func() {
+		err := runTo(ctx, root, "", writer, "ls-files", "--stage", "-z")
+		writer.CloseWithError(err)
+		done <- err
+	}()
+	records := bufio.NewReader(reader)
 	var modules []Submodule
-	for record := range strings.SplitSeq(out, "\x00") {
+	for {
+		record, err := records.ReadString(0)
+		if err == io.EOF {
+			if commandErr := <-done; commandErr != nil {
+				return nil, commandErr
+			}
+			if record != "" {
+				return nil, fmt.Errorf("Incomplete submodule index output.")
+			}
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		record = strings.TrimSuffix(record, "\x00")
 		header, name, ok := strings.Cut(record, "\t")
 		fields := strings.Fields(header)
 		if !ok || len(fields) != 3 || fields[0] != "160000" || fields[2] != "0" {
 			continue
 		}
-		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(name), ".git"))
-		modules = append(modules, Submodule{Path: name, Revision: fields[1], Initialized: err == nil})
+		_, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(name), ".git"))
+		modules = append(modules, Submodule{Path: name, Revision: fields[1], Initialized: statErr == nil})
 	}
 	return modules, nil
 }

@@ -34,12 +34,18 @@ func hunkStart(s string) (int, int, bool) {
 func (c *client) setLines(text string) {
 	c.lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	c.pairs = nil
-	c.numbers = nil
+	if cap(c.numbers) > 2*len(c.lines) {
+		c.numbers = nil
+	}
+	c.numbers = c.numbers[:0]
 	c.added, c.removed = 0, 0
 	if len(c.lines) == 0 || !strings.HasPrefix(c.lines[0], "diff --git ") {
 		return
 	}
 	// The filename is already shown in the toolbar. Keep mode and binary messages.
+	if cap(c.numbers) < len(c.lines) {
+		c.numbers = make([]numbers, 0, len(c.lines))
+	}
 	body := c.lines[:0]
 	hunk := false
 	var old, after int
@@ -76,7 +82,22 @@ func (c *client) setLines(text string) {
 // Align each run of removals and additions by position, leaving gaps on
 // the shorter side. Context lines and hunk boundaries resynchronize both sides.
 func pairLines(lines []string) []diffPair {
-	var rows []diffPair
+	// Each replacement shares one row. Estimate the capacity before allocating
+	// the large row slice so a long diff doesn't repeatedly copy its contents.
+	rowCount := len(lines)
+	pending := 0
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "-"):
+			pending++
+		case strings.HasPrefix(line, "+") && pending > 0:
+			pending--
+			rowCount--
+		default:
+			pending = 0
+		}
+	}
+	rows := make([]diffPair, 0, rowCount)
 	var old, newLine int
 	inHunk := false
 	nextAdd := -1

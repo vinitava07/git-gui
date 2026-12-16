@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -38,7 +39,7 @@ func (b *output) Write(p []byte) (int, error) {
 func run(ctx context.Context, dir string, args ...string) (string, error) {
 	return runInput(ctx, dir, "", args...)
 }
-func runInput(ctx context.Context, dir, input string, args ...string) (string, error) {
+func gitCommand(ctx context.Context, dir, input string, args ...string) *exec.Cmd {
 	options := []string{"--no-pager", "--no-optional-locks", "-c", "color.ui=false", "-c", "core.quotePath=false"}
 	// Stash passes its own pathspecs to Git when cleaning up untracked files.
 	// StashFile marks the user-selected path as literal on that argument alone.
@@ -52,14 +53,26 @@ func runInput(ctx context.Context, dir, input string, args ...string) (string, e
 	}
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "LANGUAGE=en", "GIT_TERMINAL_PROMPT=0")
 	hide(cmd)
-	var out, stderr output
-	cmd.Stdout = &out
+	return cmd
+}
+
+func runTo(ctx context.Context, dir, input string, stdout io.Writer, args ...string) error {
+	cmd := gitCommand(ctx, dir, input, args...)
+	var stderr output
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil && !(len(args) > 1 && args[1] == "--no-index" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 1) {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return ctx.Err()
 		}
-		return "", fmt.Errorf("%w %s", err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("%w %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+func runInput(ctx context.Context, dir, input string, args ...string) (string, error) {
+	var out output
+	if err := runTo(ctx, dir, input, &out, args...); err != nil {
+		return "", err
 	}
 	s := out.String()
 	if len(s) > limit {
@@ -92,6 +105,10 @@ func ReadStatus(ctx context.Context, dir string) Snapshot {
 		return Snapshot{Branch: "No repository", Error: err.Error()}
 	}
 
+	return ReadStatusAtRoot(ctx, root)
+}
+
+func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 	// The parent tracks a submodule's commit. Its working files belong to the submodule.
 	state, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
 	if err != nil {
