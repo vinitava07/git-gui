@@ -5,6 +5,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -108,7 +109,22 @@ func openWorkingFile(root, name string) error {
 	if !filepath.IsLocal(path) {
 		return fmt.Errorf("Invalid file path.")
 	}
-	absolute := filepath.Join(root, path)
+	base, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	absolute, err := filepath.EvalSymlinks(filepath.Join(base, path))
+	if err != nil {
+		return err
+	}
+	relative, err := filepath.Rel(base, absolute)
+	if err != nil || !filepath.IsLocal(relative) {
+		return fmt.Errorf("Cannot open files outside this repository.")
+	}
+	switch strings.ToLower(filepath.Ext(strings.TrimRight(absolute, ". "))) {
+	case ".exe", ".com", ".msi", ".msp", ".bat", ".cmd", ".ps1", ".scr", ".hta", ".vbs", ".wsf", ".lnk", ".url", ".desktop", ".appimage":
+		return fmt.Errorf("Open this file in a trusted editor to inspect it.")
+	}
 	info, err := os.Stat(absolute)
 	if err != nil {
 		return err

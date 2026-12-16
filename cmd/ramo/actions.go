@@ -386,7 +386,8 @@ func (c *client) updateActions(g ctx) {
 	}
 	for i := range a.artifacts {
 		if a.artifacts[i].Clicked(g) && !a.details.Artifacts[i].Expired {
-			c.requestActions(git.ActionsRequest{Kind: "download", ID: a.details.Artifacts[i].ID})
+			file := a.details.Artifacts[i]
+			c.requestActions(git.ActionsRequest{Kind: "download", ID: file.ID, Digest: file.Digest, Size: file.Size})
 			return
 		}
 	}

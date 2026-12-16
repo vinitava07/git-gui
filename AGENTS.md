@@ -1,6 +1,6 @@
 # Ramo repository guide
 
-Ramo is a native desktop Git client written in Go 1.24+ with Gio. Windows and Linux have platform-specific folder pickers. The installed `git` executable on `PATH` handles repository operations. The [README](README.md) covers the user workflow and platform build prerequisites. Keep user-facing strings and project documentation in English.
+Ramo is a native desktop Git client written in Go 1.26+ with Gio. Windows and Linux have platform-specific folder pickers. The installed `git` executable on `PATH` handles repository operations. The [README](README.md) covers the user workflow and platform build prerequisites. Keep user-facing strings and project documentation in English.
 
 ## Code map
 

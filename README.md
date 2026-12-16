@@ -98,7 +98,7 @@ Local builds use [VERSION](cmd/ramo/VERSION). Each new **Build Ramo** workflow r
 
 ## Windows (PowerShell)
 
-Install Go 1.24 or newer and Git for Windows. The native Windows folder picker accepts a repository or any subfolder in it. Cancelling or choosing an invalid folder keeps the current repository open.
+Install Go 1.26 or newer and Git for Windows. The native Windows folder picker accepts a repository or any subfolder in it. Cancelling or choosing an invalid folder keeps the current repository open.
 
 ```powershell
 $env:CGO_ENABLED = "0"

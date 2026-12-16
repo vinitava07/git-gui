@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,12 +34,15 @@ type ActionJob struct {
 	Name, Status, Conclusion string
 }
 type Artifact struct {
+	Digest  string
 	ID      int64
 	Name    string
 	Expired bool
 	Size    int64 `json:"size_in_bytes"`
 }
 type ActionsRequest struct {
+	Digest                          string
+	Size                            int64
 	Path                            string
 	Kind, Repo, Ref, Inputs, Folder string
 	ID                              int64
@@ -226,8 +230,17 @@ func (a githubAPI) actionDownload(ctx context.Context, path string, q ActionsReq
 	if err != nil {
 		return result, err
 	}
-	_, copyErr := io.Copy(file, resp.Body)
+	hash := sha256.New()
+	var body io.Reader = resp.Body
+	if q.Size > 0 && q.Size < 1<<62 {
+		body = io.LimitReader(body, q.Size+1)
+	}
+	n, copyErr := io.Copy(io.MultiWriter(file, hash), body)
 	closeErr := file.Close()
+	if (q.Size > 0 && n != q.Size) || (q.Digest != "" && !strings.EqualFold(q.Digest, fmt.Sprintf("sha256:%x", hash.Sum(nil)))) {
+		os.Remove(file.Name())
+		return result, fmt.Errorf("Artifact size or checksum did not match GitHub. Download discarded.")
+	}
 	if copyErr != nil || closeErr != nil {
 		os.Remove(file.Name())
 		return result, fmt.Errorf("Could not finish downloading the artifact.")

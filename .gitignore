@@ -1,1 +1,15 @@
 /build*/
+*.exe
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+credentials.json
+settings.json
+
+# Private keys and certificates
+*.pem
+*.key
+*.pfx
+*.p12
