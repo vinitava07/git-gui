@@ -6,8 +6,10 @@ import (
 	"image/color"
 	"ramo/internal/git"
 	"strings"
+	"unicode"
 
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -67,6 +69,9 @@ func (c *client) sidebar(g ctx) dim {
 				layout.Rigid(c.label("Includes every staged file", 12, c.colors.muted)),
 				layout.Flexed(1, func(g ctx) dim {
 					g.Constraints.Min = g.Constraints.Max
+					if _, ok := g.Event(key.Filter{Focus: &c.message, Name: key.NameDeleteBackward, Required: key.ModCtrl}); ok {
+						c.deletePreviousCommitWord()
+					}
 					ed := material.Editor(c.theme, &c.message, "Describe your changes")
 					ed.TextSize = 14
 					ed.HintColor = rgb(c.colors.muted)
@@ -77,6 +82,27 @@ func (c *client) sidebar(g ctx) dim {
 					return padding(0, 6, surface(c.colors.canvas, edge, 3, padding(8, 8, ed.Layout)))(g)
 				}), c.button(commit, commitLabel))
 		}))
+}
+
+func (c *client) deletePreviousCommitWord() {
+	start, end := c.message.Selection()
+	if start != end {
+		c.message.Insert("")
+		return
+	}
+	if start == 0 {
+		return
+	}
+	runes := []rune(c.message.Text())
+	if start > len(runes) {
+		start = len(runes)
+	}
+	isSpace := unicode.IsSpace(runes[start-1])
+	for start > 0 && unicode.IsSpace(runes[start-1]) == isSpace {
+		start--
+	}
+	c.message.SetCaret(start, end)
+	c.message.Insert("")
 }
 
 func (c *client) diffHeader(g ctx) dim {
