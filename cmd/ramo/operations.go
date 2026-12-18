@@ -58,14 +58,16 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 	c.operationCancel = cancel
 	var paths []string
 	if action == toggle {
-		paths = c.marks.paths(c.listedFiles())
+		paths = c.marks.paths(c.stageableFiles())
 	}
 	if action == commit || action == integrate {
 		ctx = git.WithIdentity(ctx, c.profiles.current(c.state.Root))
 	}
 	target := c.fileMenu.file
 	discardSnapshot := c.fileMenu.snapshot
+	localDiscard := c.fileMenu.local
 	expected := c.status
+	lock := c.lock
 	revisions := c.revisions.data
 	restoreStashIndex := c.revisions.restoreIndex.Value
 	remoteName := c.publish.remote
@@ -89,6 +91,8 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		switch {
 		case err != nil:
 			// Reload below without applying an operation to a different checkout.
+		case action == recoverIndex:
+			err = lock.Recover(ctx)
 		case action == integrate:
 			err = task.Run(ctx, s.Root)
 		case module.action != 0:
@@ -102,6 +106,14 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 			if err == nil {
 				v = git.Staged
 			}
+		case action == discardFile && localDiscard && expected.ModuleEdits(target.Path):
+			err = discardSnapshot.DiscardModuleEdits(ctx, s.Root, target.Path)
+		case (action == stashFile || action == discardFile) && expected.IsModule(target.Path):
+			var expectedHead string
+			if action == discardFile {
+				expectedHead = discardSnapshot.ModuleHead
+			}
+			err = git.ResetPointer(ctx, s.Root, target.Path, expectedHead, action == stashFile)
 		case action == stashFile:
 			err = git.StashFile(ctx, s.Root, target.Path)
 		case action == discardFile:
@@ -136,9 +148,9 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		}
 		var status git.Snapshot
 		if action == toggle && err == nil {
-			status = git.ReadStatusAtRoot(ctx, s.Root)
+			status = git.ReadWorkspaceAtRoot(ctx, s.Root)
 		} else {
-			status = git.ReadStatus(ctx, dir)
+			status = git.ReadWorkspace(ctx, dir)
 		}
 		if status.Root != "" {
 			if action == toggle && err == nil && status.Head == expected.Head {
@@ -148,7 +160,7 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 			}
 		}
 		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
-		r := result{generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
+		r := result{lock: git.FindIndexLock(ctx, s.Root, err), generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
 		if status.Root != "" && (action != toggle || err != nil) {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
@@ -167,6 +179,10 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 		return false
 	}
 	c.busy = false
+	if r.action == recoverIndex && r.err != nil {
+		r.lock = c.lock
+	}
+	c.lock, c.lockPrompt = r.lock, false
 	c.showErrorDetail = false
 	c.errorDetail = ""
 	if r.err != nil {
@@ -281,8 +297,10 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 			}
 		case pullRemote:
 			c.notice = "Pull complete."
+		case recoverIndex:
+			c.notice = "Index lock cleared. Retry the original operation."
 		case stashFile:
-			c.notice = "File changes stashed."
+			c.notice = "Changes saved in Stashes."
 		case discardFile:
 			c.notice = "Working tree changes discarded."
 		}
@@ -363,6 +381,10 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 				c.modules.err = r.err
 			}
 		}
+	}
+	if r.lock.Path != "" {
+		c.notice = "Git index locked. Open Details to review recovery options."
+		c.showErrorDetail = true
 	}
 	if errors.Is(r.err, git.ErrStaleRepository) {
 		c.notice = r.err.Error()

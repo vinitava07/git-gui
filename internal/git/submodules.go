@@ -66,6 +66,7 @@ const (
 	UpdateAllSubmodules
 	SetSubmoduleBranch
 	RestoreSubmodule
+	StashModuleFiles
 )
 
 func EditSubmodule(ctx context.Context, root string, action SubmoduleAction, name, remote string) error {
@@ -104,6 +105,8 @@ func EditSubmodule(ctx context.Context, root string, action SubmoduleAction, nam
 			return setModuleBranch(ctx, root, name, strings.TrimSpace(remote))
 		case UpdateSubmodule:
 			return updateModules(ctx, root, []Submodule{module})
+		case StashModuleFiles:
+			return stashModuleFiles(ctx, root, name)
 		case RestoreSubmodule:
 			return runSubmodule(ctx, root, "update", "--init", "--checkout", "--recursive", "--", name)
 		case SyncSubmodule:

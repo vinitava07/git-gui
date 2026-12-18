@@ -97,12 +97,31 @@ func (c *client) fileIndex(row int) int {
 	return row
 }
 
+func (c *client) stageableFiles() []git.File {
+	files := c.listedFiles()
+	if c.view != git.Changes {
+		return files
+	}
+	for i, f := range files {
+		if c.state.LocalEditsOnly(f.Path) {
+			out := append([]git.File(nil), files[:i]...)
+			for _, next := range files[i+1:] {
+				if !c.state.LocalEditsOnly(next.Path) {
+					out = append(out, next)
+				}
+			}
+			return out
+		}
+	}
+	return files
+}
+
 func (c *client) checkedCount() int {
-	if !c.search.active() {
+	if !c.search.active() && c.view != git.Changes {
 		return len(c.marks.checked)
 	}
 	n := 0
-	for _, f := range c.listedFiles() {
+	for _, f := range c.stageableFiles() {
 		if c.marks.checked[f.Path] {
 			n++
 		}
@@ -111,7 +130,7 @@ func (c *client) checkedCount() int {
 }
 
 func (c *client) toggleListed() {
-	files := c.listedFiles()
+	files := c.stageableFiles()
 	all := len(files) == c.checkedCount()
 	if c.marks.checked == nil {
 		c.marks.checked = make(map[string]bool)

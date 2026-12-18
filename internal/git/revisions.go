@@ -116,6 +116,15 @@ func UseStash(ctx context.Context, root, action string, stash Revision, restoreI
 	if strings.TrimSpace(id) != stash.ID {
 		return fmt.Errorf("The stash list changed. Select the stash again.")
 	}
+	if action != "drop" && strings.HasPrefix(stash.Subject, pointerStash) {
+		if err := applyPointer(ctx, root, stash.ID, restoreIndex); err != nil {
+			return err
+		}
+		if action == "pop" {
+			return UseStash(ctx, root, "drop", stash, false)
+		}
+		return nil
+	}
 	args := []string{"stash", action}
 	if restoreIndex && action != "drop" {
 		args = append(args, "--index")

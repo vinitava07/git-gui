@@ -145,6 +145,9 @@ func (c *client) file(g ctx, j int) dim {
 	}
 	row := layout.Flex{Alignment: layout.Middle}.Layout(g,
 		layout.Rigid(func(g ctx) dim {
+			if c.view == git.Changes && c.state.LocalEditsOnly(f.Path) {
+				return padding(10, 0, glyph(branchIcon, 18, c.colors.muted))(g)
+			}
 			return item.box.Layout(g, func(g ctx) dim {
 				return layout.UniformInset(10).Layout(g, func(g ctx) dim {
 					icon, fg := c.theme.Icon.CheckBoxUnchecked, uint32(c.colors.muted)
@@ -169,9 +172,16 @@ func (c *client) file(g ctx, j int) dim {
 				return layout.Inset{Right: 8}.Layout(g, func(g ctx) dim {
 					g.Constraints.Min.Y = 0
 					return layout.W.Layout(g, func(g ctx) dim {
+						label := fileStatusLabel(f.Code)
+						if c.view == git.Changes && c.state.ModuleEdits(f.Path) {
+							label = "Local edits"
+							if c.state.ModulePointer(f.Path) {
+								label = "Commit + edits"
+							}
+						}
 						return horizontal.Layout(g, layout.Rigid(glyph(fileIcon, 16, c.colors.muted)),
 							layout.Flexed(1, c.label("  "+f.Path, 14, c.colors.ink)),
-							layout.Rigid(c.title(fileStatusLabel(f.Code), 12, fg)))
+							layout.Rigid(c.title(label, 12, fg)))
 					})
 				})
 			})

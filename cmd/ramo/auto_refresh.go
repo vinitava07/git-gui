@@ -117,7 +117,7 @@ func (c *client) scheduleRefresh(g ctx) {
 	revision, revisionFile := c.revisions.data.selected, c.revisions.data.file
 	go func() {
 		defer cancel()
-		res := autoRefreshResult{generation: generation, status: git.ReadStatusAtRoot(ctx, root)}
+		res := autoRefreshResult{generation: generation, status: git.ReadWorkspaceAtRoot(ctx, root)}
 		res.err = res.status.Error
 		res.status.LocalCount = localCount
 		metadataDue = metadataDue || res.status.Branch != previousBranch || res.status.Head != previousHead
@@ -126,7 +126,7 @@ func (c *client) scheduleRefresh(g ctx) {
 			res.files = res.status.ForView(view, path)
 			if res.files.Selected == "" {
 				res.files.Preview = emptyTabMessage(view)
-			} else if !previous.SameIndex(res.status) || previousHead != res.status.Head || reconcile || res.files.Selected != path || res.stamp != previousStamp {
+			} else if !previous.SameIndex(res.status) || previousHead != res.status.Head || previous.ModuleEdits(path) != res.status.ModuleEdits(path) || previous.ModulePointer(path) != res.status.ModulePointer(path) || reconcile || res.files.Selected != path || res.stamp != previousStamp {
 				res.files.Preview = git.Preview(ctx, res.files, view)
 				res.previewRead = true
 			}
@@ -174,7 +174,7 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 	if c.busy || c.fileMenu.open || r.generation != c.generation || r.status.Root == "" || r.status.Root != c.state.Root {
 		return
 	}
-	statusChanged := !r.status.SameIndex(c.status) || r.status.Operation != c.status.Operation || r.status.Branch != c.status.Branch || r.status.Initial != c.status.Initial ||
+	statusChanged := !r.status.SameModules(c.status) || !r.status.SameIndex(c.status) || r.status.Operation != c.status.Operation || r.status.Branch != c.status.Branch || r.status.Initial != c.status.Initial ||
 		!slices.Equal(r.status.Files, c.status.Files)
 	if statusChanged {
 		c.tabCache.clear()

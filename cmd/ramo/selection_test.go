@@ -31,7 +31,9 @@ func TestExplorerSelection(t *testing.T) {
 	check(4, key.ModCtrl, false, "ae")
 	check(0, key.ModCtrl, false, "e")
 	check(2, key.ModCtrl|key.ModShift, false, "abce")
-	check(3, 0, false, "d")
+	check(3, 0, false, "abce")
+	check(1, key.ModShift, false, "ab")
+	check(3, 0, true, "abd")
 	check(1, key.ModShift, false, "bcd")
 	check(4, key.ModShift, false, "de")
 	check(0, key.ModShift, true, "abcd")
@@ -39,7 +41,7 @@ func TestExplorerSelection(t *testing.T) {
 	if len(m.checked) != 2 || m.anchor != "" {
 		t.Fatal(m)
 	}
-	check(0, 0, false, "a")
+	check(0, 0, false, "ab")
 	check(4, key.ModShift, false, "abcde")
 }
 
@@ -73,13 +75,18 @@ func TestRowClicks(t *testing.T) {
 			t.Fatalf("got %q want %q", got, want)
 		}
 	}
+	click(90, 57, 0, "")
 	click(16, 19, 0, "a")
 	if c.state.Selected != "a" {
 		t.Fatal("Checkbox did not update preview")
 	}
 	click(90, 95, key.ModCtrl, "ac")
+	click(90, 57, 0, "ac")
+	if c.state.Selected != "b" {
+		t.Fatal("row click did not update preview")
+	}
 	click(16, 19, key.ModShift, "abc")
-	click(90, 95, 0, "c")
+	click(90, 95, 0, "abc")
 	right := pointer.Event{Kind: pointer.Press, Buttons: pointer.ButtonSecondary, Source: pointer.Mouse, Position: f32.Pt(90, 57)}
 	router.Queue(right)
 	right.Kind = pointer.Release
@@ -123,7 +130,7 @@ func TestSelectionTools(t *testing.T) {
 		c := client{view: v}
 		c.state.Files = []git.File{{Path: "a"}, {Path: "b"}, {Path: "c"}}
 		c.state.Selected = "b"
-		c.marks.apply(c.state.Files, 1, 0, false)
+		c.marks.apply(c.state.Files, 1, 0, true)
 		c.buttons[selectAll].Click()
 		c.update(layout.Context{})
 		if len(c.marks.paths(c.state.Files)) != 3 || c.busy {

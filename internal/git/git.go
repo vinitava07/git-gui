@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -79,6 +80,9 @@ func gitCommand(ctx context.Context, dir, input string, args ...string) *exec.Cm
 			cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME="+id.Name, "GIT_AUTHOR_EMAIL="+id.Email)
 		}
 	}
+	if index, ok := ctx.Value(temporaryIndexKey{}).(string); ok {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+	}
 	hide(cmd)
 	return cmd
 }
@@ -125,7 +129,23 @@ func runInput(ctx context.Context, dir, input string, args ...string) (string, e
 }
 
 type File struct{ Code, Path string }
+
+func (s Snapshot) SameModules(other Snapshot) bool { return maps.Equal(s.modules, other.modules) }
+func (s Snapshot) IsModule(name string) bool       { return s.modules[name] != "" }
+func (s Snapshot) ModuleEdits(name string) bool {
+	flags := s.modules[name]
+	return len(flags) == 4 && flags[2:] != ".."
+}
+func (s Snapshot) ModulePointer(name string) bool {
+	flags := s.modules[name]
+	return len(flags) == 4 && flags[1] == 'C'
+}
+func (s Snapshot) LocalEditsOnly(name string) bool {
+	return s.ModuleEdits(name) && !s.ModulePointer(name)
+}
+
 type Snapshot struct {
+	modules                                map[string]string
 	Head                                   string
 	indexHash                              [32]byte
 	LocalCount                             int
@@ -148,9 +168,24 @@ func ReadStatus(ctx context.Context, dir string) Snapshot {
 	return ReadStatusAtRoot(ctx, root)
 }
 
+func ReadWorkspace(ctx context.Context, dir string) Snapshot {
+	root, err := Root(ctx, dir)
+	if err != nil {
+		return Snapshot{Branch: "No repository", Error: err.Error()}
+	}
+	return ReadWorkspaceAtRoot(ctx, root)
+}
+
+func ReadWorkspaceAtRoot(ctx context.Context, root string) Snapshot {
+	return readStatus(ctx, root, "none")
+}
 func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
+	return readStatus(ctx, root, "dirty")
+}
+
+func readStatus(ctx context.Context, root, ignore string) Snapshot {
 	// The parent tracks a submodule's commit. Its working files belong to the submodule.
-	state, err := run(ctx, root, "status", "--porcelain=v2", "-z", "--branch", "--ahead-behind", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
+	state, err := run(ctx, root, "status", "--porcelain=v2", "-z", "--branch", "--ahead-behind", "--no-renames", "--untracked-files=all", "--ignore-submodules="+ignore)
 	if err != nil {
 		return Snapshot{Error: err.Error()}
 	}
@@ -193,6 +228,12 @@ func ReadStatusAtRoot(ctx context.Context, root string) Snapshot {
 			fields := strings.SplitN(record, " ", n)
 			if len(fields) != n || len(fields[1]) != 2 {
 				return Snapshot{Error: "Invalid Git status entry."}
+			}
+			if strings.HasPrefix(fields[2], "S") && record[0] == '1' && fields[4] == "160000" && fields[5] == "160000" {
+				if s.modules == nil {
+					s.modules = make(map[string]string)
+				}
+				s.modules[fields[n-1]] = fields[2]
 			}
 			code := strings.ReplaceAll(fields[1], ".", " ")
 			if code[0] != ' ' {
@@ -251,7 +292,7 @@ func (s Snapshot) Validate(ctx context.Context) error {
 	if s.Root == "" || s.Head == "" {
 		return ErrStaleRepository
 	}
-	current := ReadStatus(ctx, s.Root)
+	current := ReadWorkspace(ctx, s.Root)
 	if current.Error != "" {
 		return fmt.Errorf("Could not verify repository state: %s", current.Error)
 	}
@@ -326,6 +367,13 @@ func Preview(ctx context.Context, s Snapshot, v View) string {
 	out, err := run(ctx, s.Root, append(args, s.Selected)...)
 	if err != nil {
 		return err.Error()
+	}
+	if v == Changes && s.ModuleEdits(s.Selected) {
+		info := "Local edits inside this submodule. Right-click to stash or discard them."
+		if out == "" {
+			return info
+		}
+		return info + "\n\n" + out
 	}
 	if out == "" {
 		return "No text changes to display."

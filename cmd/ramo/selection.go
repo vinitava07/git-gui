@@ -29,6 +29,9 @@ type marks struct {
 }
 
 func (m *marks) apply(files []git.File, i int, mods key.Modifiers, box bool) {
+	if !box && mods&(key.ModCtrl|key.ModShift) == 0 {
+		return
+	}
 	if m.checked == nil {
 		m.checked = make(map[string]bool)
 	}
@@ -51,9 +54,6 @@ func (m *marks) apply(files []git.File, i int, mods key.Modifiers, box bool) {
 		return
 	}
 	m.anchor = path
-	if !ctrl && !box {
-		clear(m.checked)
-	}
 	if m.checked[path] {
 		delete(m.checked, path)
 	} else {
@@ -129,7 +129,7 @@ func (m *marks) selectAll(files []git.File) {
 }
 
 func (c *client) selectionTools(g ctx) dim {
-	n, total := c.checkedCount(), len(c.listedFiles())
+	n, total := c.checkedCount(), len(c.stageableFiles())
 	if total == 0 {
 		return dim{}
 	}
@@ -142,7 +142,9 @@ func (c *client) selectionTools(g ctx) dim {
 	}
 	return layout.Inset{Bottom: 4}.Layout(g, func(g ctx) dim {
 		return c.buttons[selectAll].Layout(g, func(g ctx) dim {
-			return horizontal.Layout(g, layout.Rigid(padding(10, 7, glyph(icon, 18, fg))), layout.Rigid(c.title("Select all", 13, c.colors.ink)))
+			return horizontal.Layout(g, layout.Rigid(func(g ctx) dim {
+				return layout.Inset{Left: 4, Right: 10, Top: 7, Bottom: 7}.Layout(g, glyph(icon, 18, fg))
+			}), layout.Rigid(c.title("Select all", 13, c.colors.ink)))
 		})
 	})
 }

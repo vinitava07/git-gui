@@ -18,6 +18,8 @@ type moduleEdit struct {
 
 func (e moduleEdit) progress() string {
 	switch e.action {
+	case git.StashModuleFiles:
+		return "Stashing submodule edits…"
 	case git.AddSubmodule:
 		return "Adding submodule…"
 	case git.UpdateSubmodule:
@@ -41,6 +43,8 @@ func (e moduleEdit) completed() string {
 	switch e.action {
 	case git.AddSubmodule:
 		return "Submodule added and staged."
+	case git.StashModuleFiles:
+		return "Local edits saved. Open the submodule to access its Stashes."
 	case git.UpdateSubmodule:
 		return "Submodule updated. Review parent changes."
 	case git.SetSubmoduleBranch:
@@ -64,10 +68,11 @@ type moduleData struct {
 }
 
 type moduleRow struct {
-	open, update, sync, clean, remove, branch, restore widget.Clickable
+	open, update, sync, clean, remove, branch, restore, stash widget.Clickable
 }
 
 type moduleView struct {
+	errorText         widget.Selectable
 	data              moduleData
 	loading           bool
 	rows              []moduleRow
@@ -161,6 +166,8 @@ func (c *client) updateSubmodules(g ctx) bool {
 			submit(moduleEdit{action: git.UpdateSubmodule, path: entry.Path})
 		case row.sync.Clicked(g) && entry.Initialized:
 			submit(moduleEdit{action: git.SyncSubmodule, path: entry.Path})
+		case row.stash.Clicked(g) && entry.Initialized:
+			submit(moduleEdit{action: git.StashModuleFiles, path: entry.Path})
 		case row.clean.Clicked(g) && entry.Initialized:
 			v.pending, v.err = moduleEdit{action: git.CleanSubmodule, path: entry.Path}, nil
 		case row.remove.Clicked(g):
@@ -198,6 +205,7 @@ func (c *client) submodulePanel(g ctx) dim {
 					return dim{}
 				}
 				label := material.Label(c.theme, 13, err.Error())
+				label.State = &v.errorText
 				label.Color, label.MaxLines = rgb(c.colors.removed), 5
 				return padding(4, 8, label.Layout)(g)
 			}),
@@ -266,7 +274,7 @@ func (c *client) submodulePanel(g ctx) dim {
 							}),
 							layout.Rigid(func(g ctx) dim {
 								return horizontal.Layout(g, button(&row.sync, "Sync URL", entry.Initialized),
-									button(&row.clean, "Clean local changes…", entry.Initialized),
+									button(&row.stash, "Stash local edits", entry.Initialized), button(&row.clean, "Clean local changes…", entry.Initialized),
 									button(&row.remove, "Remove…", true))
 							}))
 					}))(g)

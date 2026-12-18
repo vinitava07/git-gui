@@ -17,6 +17,10 @@ Choose **Clone…**, enter an HTTP, HTTPS, or SSH Git URL, then choose a parent 
 
 Click **Author · Git default** above the commit message in **Changes** or **Staged**. Enter a name and email, then click **Save and use**. Open the same button to switch profiles or return to **Use Git default**. Ramo stores profiles locally and remembers your selection per repository. The selected profile supplies the author and committer for new commits. Git credentials for remote operations are managed separately.
 
+## Git errors and lock recovery
+
+Open **Details** to select and copy text or choose **Copy error**. For a recognized Git index lock in the repository or an initialized direct submodule, close other Git tools and confirm no operation is active. **Recover index lock** moves an unchanged lock at least five minutes old to a timestamped backup next to the index. Retry the original operation manually.
+
 ## Review and commit
 
 Search filenames or paths in **Changes** and **Staged**, and combine the search with **All**, **New**, **Modified**, or **Deleted**. Select all and staging actions apply to visible results. Clearing a filter reveals previous checks. Committing includes all staged files, even those hidden by a filter.
@@ -70,13 +74,15 @@ Ramo uses your Git credential helper for GitHub.com. Private repositories requir
 
 ## Submodules
 
+Right-click a changed submodule in **Changes** to **Restore recorded** or **Stash commit pointer**. Unstage the pointer before stashing. Use the parent’s **Stashes** tab to apply or pop the pointer from its original commit. Ramo keeps a local recovery ref in the child repository to retain the target commit. To save file edits inside the child, use **Submodules → Stash local edits**, then **Open** that submodule to access its own **Stashes**.
+
 Open **Submodules** to see the tracking branch and the commit recorded in the parent's index. **Branch…** edits the working copy of `.gitmodules`. Enter a remote branch name without the remote prefix, use `.` for the parent's branch name, or clear the field to pin the checkout. **Update branch** fetches the configured remote branch and checks out its tip with detached HEAD. **Update all** follows configured branches and uses recorded commits for pinned modules. Nested checkouts use their recorded commits. **Restore recorded** returns to the parent's indexed commit without changing the tracking setting. Review and stage the submodule pointer and `.gitmodules` in the parent to share your changes. If the URL changed, use **Sync URL** before updating. **Open** switches Ramo to the initialized submodule repository.
 
 **Add submodule** accepts an HTTP, HTTPS, or SSH URL and an optional path. Git stages the new submodule and `.gitmodules` changes in the parent repository. **Remove** asks for confirmation before staging removal and refuses to remove a checkout containing local changes, untracked files, or ignored files. Review staged changes in the parent repository before committing.
 
 Use **Clean local changes…** to discard staged and unstaged edits and delete untracked files inside an initialized submodule after confirmation. Cleanup keeps the current commit, ignored untracked files, and nested checkouts.
 
-The parent repository's **Changes** tab shows submodules when their recorded commit changes. To review or stash edits inside a submodule, use **Submodules → Open** and work with its files there.
+In **Changes**, right-click a submodule marked **Local edits** or **Commit + edits** to **Stash local edits** or **Discard local edits…**. Stashes belong to the submodule. Discard removes staged, unstaged and untracked changes inside it after confirmation. Both actions keep its current commit. If a commit change remains, choose **Restore recorded** separately. Select all excludes local-only submodule edits.
 
 Use **Push** to send the current branch to its configured upstream. For a branch without an upstream, choose **Publish…** and select a remote. Publishing sets the same-named remote branch as the upstream. Both operations use normal Git push checks.
 

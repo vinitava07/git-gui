@@ -16,6 +16,7 @@ import (
 )
 
 type result struct {
+	lock            git.IndexLock
 	generation      int
 	data            git.Snapshot
 	commitMessage   string
@@ -41,66 +42,69 @@ type selection struct {
 	err      error
 }
 type client struct {
-	actionCache              map[actionsCacheKey]actionsCacheEntry
-	actions                  actionsPanel
-	profiles                 profileManager
-	search                   fileSearch
-	integration              integrationUI
-	light                    bool
-	lastRepo                 string
-	repositories             []string
-	library                  repositoryMenu
-	fileMenu                 fileMenu
-	startupFallback          string
-	colors                   palette
-	owner                    uintptr
-	win                      app.Window
-	theme                    *material.Theme
-	dir                      string
-	view                     git.View
-	buttons                  [18]widget.Clickable
-	remote                   git.RemoteInfo
-	publish                  publishMenu
-	revisions                revisionView
-	modules                  moduleView
-	browser                  branchBrowser
-	split                    bool
-	pairs                    []diffPair
-	numbers                  []numbers
-	added, removed           int
-	items                    []fileRow
-	marks                    marks
-	previews                 chan preview
-	generation               int
-	lists                    [2]widget.List
-	message                  widget.Editor
-	changesSplit             paneSplit
-	commitFormSplit          paneSplit
-	revisionsSplit           paneSplit
-	revisionDiffSplit        paneSplit
-	state                    git.Snapshot
-	status                   git.Snapshot
-	tabCache                 tabCache
-	reviewPositions          [git.CommitGraphView + 1]reviewPosition
-	refresh                  autoRefresh
-	pullRequest              pullRequestBadge
-	lines                    []string
-	notice                   string
-	dismissNotice            widget.Clickable
-	detailsButton, copyError widget.Clickable
-	errorDetail              string
-	showErrorDetail          bool
-	busy                     bool
-	activity                 string
-	remoteReadyAt            time.Time
-	lastFetch                time.Time
-	windowFocused            bool
-	remoteOutcome            operationOutcome
-	cancel                   context.CancelFunc
-	operationCancel          context.CancelFunc
-	moduleOperationErr       error
-	results                  chan result
-	picked                   chan selection
+	actionCache                                                    map[actionsCacheKey]actionsCacheEntry
+	actions                                                        actionsPanel
+	profiles                                                       profileManager
+	search                                                         fileSearch
+	integration                                                    integrationUI
+	light                                                          bool
+	lastRepo                                                       string
+	repositories                                                   []string
+	library                                                        repositoryMenu
+	fileMenu                                                       fileMenu
+	startupFallback                                                string
+	colors                                                         palette
+	owner                                                          uintptr
+	win                                                            app.Window
+	theme                                                          *material.Theme
+	dir                                                            string
+	view                                                           git.View
+	buttons                                                        [18]widget.Clickable
+	remote                                                         git.RemoteInfo
+	publish                                                        publishMenu
+	revisions                                                      revisionView
+	modules                                                        moduleView
+	browser                                                        branchBrowser
+	split                                                          bool
+	pairs                                                          []diffPair
+	numbers                                                        []numbers
+	added, removed                                                 int
+	items                                                          []fileRow
+	marks                                                          marks
+	previews                                                       chan preview
+	generation                                                     int
+	lists                                                          [2]widget.List
+	message                                                        widget.Editor
+	changesSplit                                                   paneSplit
+	commitFormSplit                                                paneSplit
+	revisionsSplit                                                 paneSplit
+	revisionDiffSplit                                              paneSplit
+	state                                                          git.Snapshot
+	status                                                         git.Snapshot
+	tabCache                                                       tabCache
+	reviewPositions                                                [git.CommitGraphView + 1]reviewPosition
+	refresh                                                        autoRefresh
+	pullRequest                                                    pullRequestBadge
+	lines                                                          []string
+	notice                                                         string
+	dismissNotice                                                  widget.Clickable
+	detailsButton, copyError, recoverLock, confirmLock, cancelLock widget.Clickable
+	errorEditor                                                    widget.Editor
+	lock                                                           git.IndexLock
+	lockPrompt                                                     bool
+	errorDetail                                                    string
+	showErrorDetail                                                bool
+	busy                                                           bool
+	activity                                                       string
+	remoteReadyAt                                                  time.Time
+	lastFetch                                                      time.Time
+	windowFocused                                                  bool
+	remoteOutcome                                                  operationOutcome
+	cancel                                                         context.CancelFunc
+	operationCancel                                                context.CancelFunc
+	moduleOperationErr                                             error
+	results                                                        chan result
+	picked                                                         chan selection
 }
 
 type action int
@@ -120,6 +124,7 @@ const (
 	stashApply                  = -6
 	stashPop                    = -7
 	stashDrop                   = -8
+	recoverIndex         action = -22
 	stashClear           action = -21
 	pullRemote                  = 12
 	changeLayout                = 7
@@ -327,6 +332,13 @@ func (c *client) update(g layout.Context) {
 			return
 		}
 		c.marks.apply(c.listedFiles(), row, click.Modifiers, box)
+		if c.view == git.Changes {
+			for path := range c.marks.checked {
+				if c.state.LocalEditsOnly(path) {
+					delete(c.marks.checked, path)
+				}
+			}
+		}
 		c.preview(c.state.Files[i].Path)
 	}
 }

@@ -54,6 +54,32 @@ func TestParentChangesHideSubmoduleWorkingTreeEdits(t *testing.T) {
 		t.Fatalf("working tree edits should still be visible inside the submodule: %+v", got)
 	}
 
+	workspace := ReadWorkspace(ctx, parent)
+	if !workspace.LocalEditsOnly("tracked-edit") || !workspace.LocalEditsOnly("untracked-edit") {
+		t.Fatalf("missing local edits in Changes: %+v", workspace)
+	}
+	snapshot := CaptureModuleEdits(ctx, parent, "tracked-edit")
+	if snapshot.Err != nil {
+		t.Fatal(snapshot.Err)
+	}
+	write(tracked, "tracked.txt", "changed during confirmation")
+	if err := snapshot.DiscardModuleEdits(ctx, parent, "tracked-edit"); err == nil {
+		t.Fatal("discard accepted stale confirmation")
+	}
+	if err := CaptureModuleEdits(ctx, parent, "tracked-edit").DiscardModuleEdits(ctx, parent, "tracked-edit"); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(parent, "untracked-edit")
+	must(child, "config", "user.name", "Test")
+	must(child, "config", "user.email", "test@example.invalid")
+	if err := EditSubmodule(ctx, parent, StashModuleFiles, "untracked-edit", ""); err != nil {
+		t.Fatal(err)
+	}
+	must(child, "rev-parse", "--verify", "refs/stash")
+	if got := ReadWorkspace(ctx, parent); got.Error != "" || got.ChangedCount != 0 {
+		t.Fatalf("cleanup left changes: %+v", got)
+	}
+	write(tracked, "tracked.txt", "edited")
 	commit(source, "Advance the commit without changing files")
 	must(tracked, "fetch", "origin")
 	must(tracked, "switch", "--detach", "FETCH_HEAD")

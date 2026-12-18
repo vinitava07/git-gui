@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -17,6 +19,8 @@ import (
 )
 
 type fileMenu struct {
+	stashLocal, discardLocal               widget.Clickable
+	local                                  bool
 	snapshot                               git.DiscardSnapshot
 	checking                               chan git.DiscardSnapshot
 	open, confirm                          bool
@@ -56,6 +60,19 @@ func (c *client) updateFileMenu(g ctx) bool {
 		switch {
 		case m.outside.Clicked(g) || m.cancel.Clicked(g):
 			m.open = false
+		case m.stashLocal.Clicked(g) && !m.confirm && c.status.ModuleEdits(m.file.Path):
+			c.runRepositoryAction("", reload, branchEdit{}, moduleEdit{action: git.StashModuleFiles, path: m.file.Path})
+		case m.discardLocal.Clicked(g) && !m.confirm && c.status.ModuleEdits(m.file.Path):
+			m.local, m.confirm = true, true
+			ch := make(chan git.DiscardSnapshot, 1)
+			m.checking = ch
+			root, name := c.state.Root, m.file.Path
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				ch <- git.CaptureModuleEdits(ctx, root, name)
+				c.win.Invalidate()
+			}()
 		case m.stash.Clicked(g) && !m.confirm:
 			c.load(m.file.Path, stashFile)
 		case m.discard.Clicked(g) && m.file.Code[1] != ' ':
@@ -69,8 +86,16 @@ func (c *client) updateFileMenu(g ctx) bool {
 				ch := make(chan git.DiscardSnapshot, 1)
 				m.checking = ch
 				root, name := c.state.Root, m.file.Path
+				module := c.status.IsModule(name)
 				go func() {
-					ch <- git.CaptureDiscard(root, name)
+					if module {
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						defer cancel()
+						head, err := git.ModuleHead(ctx, root, name)
+						ch <- git.DiscardSnapshot{ModuleHead: head, Err: err}
+					} else {
+						ch <- git.CaptureDiscard(root, name)
+					}
 					c.win.Invalidate()
 				}()
 			}
@@ -86,6 +111,7 @@ func (c *client) updateFileMenu(g ctx) bool {
 				break
 			}
 			if e, ok := raw.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
+				m.local = false
 				m.file = c.state.Files[i]
 				m.open, m.confirm, m.checking = true, false, nil
 				return true
@@ -98,7 +124,7 @@ func (c *client) updateFileMenu(g ctx) bool {
 func (c *client) drawFileMenu(g ctx) {
 	m := &c.fileMenu
 	m.outside.Layout(g, func(g ctx) dim { return dim{Size: g.Constraints.Max} })
-	width, height := g.Dp(224), g.Dp(124)
+	width, height := g.Dp(224), g.Dp(190)
 	if m.confirm {
 		width, height = g.Dp(340), g.Dp(200)
 	}
@@ -108,11 +134,27 @@ func (c *client) drawFileMenu(g ctx) {
 	g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, height)}
 	m.panel.Layout(g, surface(c.colors.raised, c.colors.border, 6, padding(6, 6, func(g ctx) dim {
 		if !m.confirm {
+			if c.status.IsModule(m.file.Path) {
+				var items []layout.FlexChild
+				if c.status.ModuleEdits(m.file.Path) {
+					items = append(items, layout.Rigid(c.branchButton(&m.stashLocal, "Stash local edits", true)), layout.Rigid(c.branchButton(&m.discardLocal, "Discard local edits…", true)))
+				}
+				if c.status.ModulePointer(m.file.Path) || len(items) == 0 {
+					items = append(items, layout.Rigid(c.branchButton(&m.stash, "Stash commit pointer", m.file.Code == " M" && c.status.ModulePointer(m.file.Path))), layout.Rigid(c.branchButton(&m.discard, "Restore recorded…", c.status.ModulePointer(m.file.Path))))
+				}
+				return vertical.Layout(g, items...)
+			}
 			return vertical.Layout(g,
 				layout.Rigid(c.branchButton(&m.stash, "Stash changes", true)),
 				layout.Rigid(c.branchButton(&m.discard, "Discard changes…", m.file.Code[1] != ' ')))
 		}
 		description := "Discard unstaged edits and restore this file from the Git index?"
+		if c.status.IsModule(m.file.Path) {
+			description = "Restore the submodule commit recorded in the index? Local edits will not be forcibly removed."
+		}
+		if m.local {
+			description = "Discard all staged and unstaged edits and permanently delete untracked files inside this submodule? Its current commit stays checked out."
+		}
 		if m.file.Code == "??" {
 			description = "Permanently delete this untracked file?"
 		}
