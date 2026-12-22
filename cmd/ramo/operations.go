@@ -118,6 +118,10 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 			err = git.StashFile(ctx, s.Root, target.Path)
 		case action == discardFile:
 			err = git.DiscardFile(ctx, s.Root, target, discardSnapshot)
+		case action == stashAll:
+			err = git.StashAll(ctx, s.Root)
+		case action == discardAll:
+			err = git.DiscardAll(ctx, s.Root)
 		case action == fetchRemote:
 			err = git.Fetch(ctx, s.Root)
 		case action == syncAfterSwitch || action == syncAfterStashSwitch:

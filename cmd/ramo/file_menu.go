@@ -19,6 +19,9 @@ import (
 )
 
 type fileMenu struct {
+	hoverPath                              string
+	hoverAt                                time.Time
+	cursor                                 image.Point
 	stashLocal, discardLocal               widget.Clickable
 	local                                  bool
 	snapshot                               git.DiscardSnapshot
@@ -33,12 +36,15 @@ type fileMenu struct {
 func (c *client) updateFileMenu(g ctx) bool {
 	m := &c.fileMenu
 	for {
-		raw, ok := g.Event(pointer.Filter{Target: &m.pointer, Kinds: pointer.Press})
+		raw, ok := g.Event(pointer.Filter{Target: &m.pointer, Kinds: pointer.Press | pointer.Move | pointer.Enter})
 		if !ok {
 			break
 		}
-		if e, ok := raw.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
-			m.position = e.Position.Round()
+		if e, ok := raw.(pointer.Event); ok {
+			m.cursor = e.Position.Round()
+			if e.Buttons.Contain(pointer.ButtonSecondary) {
+				m.position = m.cursor
+			}
 		}
 	}
 	if m.open {
@@ -119,6 +125,46 @@ func (c *client) updateFileMenu(g ctx) bool {
 		}
 	}
 	return false
+}
+
+func (c *client) drawFilePath(g ctx) {
+	m := &c.fileMenu
+	path := ""
+	if c.view == git.Changes && !m.open && !c.publish.open && c.integration.prompt == "" {
+		first, end := c.visibleFileRows()
+		for row := first; row < end; row++ {
+			i := c.fileIndex(row)
+			if c.items[i].row.Hovered() || c.items[i].box.Hovered() {
+				path = c.state.Files[i].Path
+				break
+			}
+		}
+	}
+	if path != m.hoverPath {
+		m.hoverPath = path
+		m.hoverAt = g.Now.Add(400 * time.Millisecond)
+	}
+	if path == "" {
+		return
+	}
+	if g.Now.Before(m.hoverAt) {
+		g.Execute(op.InvalidateCmd{At: m.hoverAt})
+		return
+	}
+	bounds := g.Constraints.Max
+	g.Constraints = layout.Constraints{Max: image.Pt(min(g.Dp(640), bounds.X), bounds.Y)}
+	label := material.Label(c.theme, 13, filepath.Join(c.state.Root, path))
+	label.Color = rgb(c.colors.ink)
+	record := op.Record(g.Ops)
+	size := surface(c.colors.raised, c.colors.border, 5, padding(10, 6, label.Layout))(g).Size
+	call := record.Stop()
+	x := max(0, min(m.cursor.X+g.Dp(12), bounds.X-size.X))
+	y := m.cursor.Y + g.Dp(22)
+	if y+size.Y > bounds.Y {
+		y = max(0, m.cursor.Y-size.Y-g.Dp(8))
+	}
+	defer op.Offset(image.Pt(x, y)).Push(g.Ops).Pop()
+	call.Add(g.Ops)
 }
 
 func (c *client) drawFileMenu(g ctx) {

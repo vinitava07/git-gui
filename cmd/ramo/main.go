@@ -125,6 +125,8 @@ const (
 	stashPop                    = -7
 	stashDrop                   = -8
 	recoverIndex         action = -22
+	stashAll             action = -23
+	discardAll           action = -24
 	stashClear           action = -21
 	pullRemote                  = 12
 	changeLayout                = 7

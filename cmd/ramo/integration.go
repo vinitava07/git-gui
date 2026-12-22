@@ -13,6 +13,7 @@ const integrate action = -20
 
 type integrationUI struct {
 	pick, tab, ours, theirs, resolved, proceed, abort, confirm, cancel widget.Clickable
+	stashAll, discardAll                                               widget.Clickable
 	pending                                                            git.Integration
 	prompt                                                             string
 	root                                                               string
@@ -65,6 +66,16 @@ func (c *client) updateIntegration(g ctx, blocked bool) bool {
 			return true
 		}
 		if u.confirm.Clicked(g) && !blocked {
+			if u.pending.Verb == "stash-all" {
+				u.prompt = ""
+				c.load("", stashAll)
+				return true
+			}
+			if u.pending.Verb == "discard-all" {
+				u.prompt = ""
+				c.load("", discardAll)
+				return true
+			}
 			u.prompt = ""
 			c.load(u.pending.Path, integrate)
 		}
@@ -81,6 +92,14 @@ func (c *client) updateIntegration(g ctx, blocked bool) bool {
 		return false
 	}
 	switch {
+	case u.stashAll.Clicked(g) && c.view == git.Changes && c.state.ChangedCount > 0:
+		u.root = c.status.Root
+		u.pending = git.Integration{Verb: "stash-all", Branch: c.status.Branch}
+		u.prompt = "Stash all local changes, including initialized submodule edits?"
+	case u.discardAll.Clicked(g) && c.view == git.Changes && c.state.ChangedCount > 0:
+		u.root = c.status.Root
+		u.pending = git.Integration{Verb: "discard-all", Branch: c.status.Branch}
+		u.prompt = "Permanently discard all staged, unstaged and untracked changes, including submodule edits?"
 	case u.pick.Clicked(g) && commitTab(c.view) && c.canIntegrate():
 		c.askIntegration("cherry-pick", c.revisions.data.selected.ID)
 	case u.abort.Clicked(g):

@@ -62,7 +62,17 @@ func (c *client) sidebar(g ctx) dim {
 						return layout.Center.Layout(g, c.label("No matching files", 14, c.colors.muted))
 					}
 					return material.List(c.theme, &c.lists[0]).Layout(g, len(files), func(g ctx, row int) dim { return c.file(g, c.fileIndex(row)) })
-				}), c.button(toggle, fmt.Sprintf("%s selected (%d)", action, c.checkedCount())))
+				}), layout.Rigid(func(g ctx) dim {
+					buttons := []layout.FlexChild{c.button(toggle, fmt.Sprintf("%s selected (%d)", action, c.checkedCount()))}
+					if c.view == git.Changes {
+						buttons = append(buttons, layout.Rigid(func(g ctx) dim {
+							return horizontal.Layout(g,
+								layout.Flexed(1, c.branchButton(&c.integration.stashAll, "Stash all changes", s.ChangedCount > 0)),
+								layout.Flexed(1, c.branchButton(&c.integration.discardAll, "Discard all…", s.ChangedCount > 0)))
+						}))
+					}
+					return vertical.Layout(g, buttons...)
+				}))
 		}),
 		c.box(func(g ctx) dim {
 			return vertical.Layout(g, layout.Rigid(c.profileButton),
@@ -289,6 +299,7 @@ func (c *client) draw(g ctx) {
 		c.branchMenu(g)
 	}
 	if !c.busy && !c.library.open && !c.browser.open && len(c.items) > 0 {
+		c.drawFilePath(g)
 		if c.fileMenu.open {
 			c.drawFileMenu(g)
 		}

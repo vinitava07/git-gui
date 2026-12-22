@@ -42,6 +42,44 @@ func StashFile(ctx context.Context, root, path string) error {
 	return err
 }
 
+func StashAll(ctx context.Context, root string) error {
+	state := ReadWorkspaceAtRoot(ctx, root)
+	if state.Error != "" {
+		return fmt.Errorf("%s", state.Error)
+	}
+	for _, name := range state.ModuleNames() {
+		if state.ModuleEdits(name) {
+			if err := EditSubmodule(ctx, root, StashModuleFiles, name, ""); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := run(ctx, root, "stash", "push", "--include-untracked", "--message", "Ramo: all local changes")
+	return err
+}
+
+func DiscardAll(ctx context.Context, root string) error {
+	state := ReadWorkspaceAtRoot(ctx, root)
+	if state.Error != "" {
+		return fmt.Errorf("%s", state.Error)
+	}
+	if state.Conflicts > 0 || state.Operation != "" {
+		return fmt.Errorf("Resolve or abort the current Git operation before discarding all changes.")
+	}
+	for _, name := range state.ModuleNames() {
+		if state.ModuleEdits(name) {
+			if err := EditSubmodule(ctx, root, CleanSubmodule, name, ""); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := run(ctx, root, "restore", "--source=HEAD", "--staged", "--worktree", "--no-recurse-submodules", "--", "."); err != nil {
+		return err
+	}
+	_, err := run(ctx, root, "clean", "-fd", "--", ".")
+	return err
+}
+
 func DiscardFile(ctx context.Context, root string, file File, expected ...DiscardSnapshot) error {
 	path := file.Path
 	code, err := fileStatus(ctx, root, path)

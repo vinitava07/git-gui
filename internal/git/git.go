@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -132,6 +133,14 @@ type File struct{ Code, Path string }
 
 func (s Snapshot) SameModules(other Snapshot) bool { return maps.Equal(s.modules, other.modules) }
 func (s Snapshot) IsModule(name string) bool       { return s.modules[name] != "" }
+func (s Snapshot) ModuleNames() []string {
+	names := make([]string, 0, len(s.modules))
+	for name := range s.modules {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
 func (s Snapshot) ModuleEdits(name string) bool {
 	flags := s.modules[name]
 	return len(flags) == 4 && flags[2:] != ".."
