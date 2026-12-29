@@ -64,7 +64,7 @@ func (c *client) applyTab(data tabData) {
 		c.items = make([]fileRow, len(data.snapshot.Files))
 	}
 	c.state = data.snapshot
-	c.marks.retain(c.state.Files)
+	c.marks.sync(c.state, c.view)
 	c.lists[0].Axis = layout.Vertical
 	c.lists[1].Axis = layout.Vertical
 	c.lists[1].Position = layout.Position{}
@@ -187,7 +187,7 @@ func (c *client) switchTab(view git.View) {
 func (c *client) restoreReviewPosition() {
 	saved := c.reviewPositions[c.view]
 	c.marks = saved.marks
-	c.marks.retain(c.state.Files)
+	c.marks.sync(c.state, c.view)
 	c.lists[0].Position = saved.files
 	if c.state.Selected == saved.path {
 		c.lists[1].Position = saved.diff

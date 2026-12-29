@@ -28,7 +28,7 @@ Open **Details** to select and copy text or choose **Copy error**. For a recogni
 Search filenames or paths in **Changes** and **Staged**, and combine the search with **All**, **New**, **Modified**, or **Deleted**. Select all and staging actions apply to visible results. Clearing a filter reveals previous checks. Committing includes all staged files, even those hidden by a filter.
 
 1. Click a filename in **Changes** to select just that file and preview its diff.
-2. Toggle the **Select all** checkbox to change the entire list without staging files. Use checkboxes or **Ctrl+click** to toggle individual files. **Shift+click** selects a range in either direction. **Ctrl+Shift+click** adds a range to the selection.
+2. Files in **Changes** and **Staged** start checked by default (excluding local-only submodule edits). Toggle the **Select all** checkbox to change the entire list without staging files. Use checkboxes or **Ctrl+click** to toggle individual files. **Shift+click** selects a range in either direction. **Ctrl+Shift+click** adds a range to the selection.
 3. Click **Stage selected** to stage all edits in the checked files. Review **Staged** and use **Unstage selected** to remove selected files from the index while keeping the working copy.
 4. Enter a summary and click **Commit staged**. This creates a local commit containing everything currently staged, including files staged outside Ramo.
 5. Open **History** and select a commit and file to see its diff against the first parent. The first commit is compared with an empty tree.

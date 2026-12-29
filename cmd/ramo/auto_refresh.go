@@ -224,7 +224,7 @@ func (c *client) applyRefresh(r autoRefreshResult, now time.Time) {
 		slices.EqualFunc(before.Files, r.files.Files, func(a, b git.File) bool { return a.Path == b.Path })
 	if !sameRows {
 		c.items = make([]fileRow, len(r.files.Files))
-		c.marks.retain(r.files.Files)
+		c.marks.sync(r.files, c.view)
 	}
 	c.state = r.files
 	tab := tabData{snapshot: r.files}

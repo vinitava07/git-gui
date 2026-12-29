@@ -275,6 +275,7 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 		c.refresh.lastSuccess = now
 	}
 	if c.status.Root != r.status.Root || c.status.Branch != r.status.Branch {
+		c.marks = marks{}
 		c.reviewPositions = [git.CommitGraphView + 1]reviewPosition{}
 	}
 	c.operationCancel = nil

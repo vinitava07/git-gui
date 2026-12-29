@@ -128,6 +128,40 @@ func (m *marks) selectAll(files []git.File) {
 	}
 }
 
+func (m *marks) selectStageable(s git.Snapshot, view git.View) {
+	m.checked = make(map[string]bool, len(s.Files))
+	for _, file := range s.Files {
+		if view == git.Changes && s.LocalEditsOnly(file.Path) {
+			continue
+		}
+		m.checked[file.Path] = true
+	}
+	m.anchor = ""
+}
+
+func (m *marks) sync(s git.Snapshot, view git.View) {
+	if view != git.Changes && view != git.Staged {
+		m.retain(s.Files)
+		return
+	}
+	if len(s.Files) == 0 {
+		*m = marks{}
+		return
+	}
+	if m.checked == nil {
+		m.selectStageable(s, view)
+		return
+	}
+	m.retain(s.Files)
+	if view == git.Changes {
+		for path := range m.checked {
+			if s.LocalEditsOnly(path) {
+				delete(m.checked, path)
+			}
+		}
+	}
+}
+
 func (c *client) selectionTools(g ctx) dim {
 	n, total := c.checkedCount(), len(c.stageableFiles())
 	if total == 0 {

@@ -143,3 +143,55 @@ func TestSelectionTools(t *testing.T) {
 		}
 	}
 }
+
+func TestFilesDefaultSelectedAndPreservedAcrossNavigation(t *testing.T) {
+	status := git.Snapshot{
+		Root:         "repo",
+		Branch:       "main",
+		ChangedCount: 2,
+		StagedCount:  1,
+		Files: []git.File{
+			{Path: "a.go", Code: " M"},
+			{Path: "b.go", Code: "??"},
+			{Path: "staged.go", Code: "M "},
+		},
+	}
+	c := client{view: git.Changes, results: make(chan result, 1)}
+	c.results <- result{
+		action: reload,
+		view:   git.Changes,
+		status: status,
+		data:   status.ForView(git.Changes, ""),
+	}
+	c.update(layout.Context{})
+	if got := strings.Join(c.marks.paths(c.state.Files), ","); got != "a.go,b.go" {
+		t.Fatalf("expected all changed files selected by default, got %q", got)
+	}
+
+	// Uncheck all files explicitly, switch tabs, and return: explicit empty selection must be preserved.
+	c.buttons[selectAll].Click()
+	c.update(layout.Context{})
+	if len(c.marks.checked) != 0 {
+		t.Fatalf("expected 0 checked after toggle, got %v", c.marks.checked)
+	}
+	c.switchTab(git.Staged)
+	if got := strings.Join(c.marks.paths(c.state.Files), ","); got != "staged.go" {
+		t.Fatalf("expected staged files selected by default on first visit, got %q", got)
+	}
+	c.switchTab(git.Changes)
+	if len(c.marks.checked) != 0 {
+		t.Fatalf("explicitly cleared selection was overwritten after switching tabs: %v", c.marks.checked)
+	}
+
+	// When Changes becomes empty and later receives new edits via refresh, new files start selected by default.
+	clean := git.Snapshot{Root: "repo", Branch: "main"}
+	c.applyRefresh(autoRefreshResult{generation: c.generation, status: clean, files: clean.ForView(git.Changes, "")}, time.Now())
+	if c.marks.checked != nil {
+		t.Fatalf("expected marks to reset when file list becomes empty, got %v", c.marks.checked)
+	}
+	edited := git.Snapshot{Root: "repo", Branch: "main", ChangedCount: 1, Files: []git.File{{Path: "fresh.go", Code: " M"}}}
+	c.applyRefresh(autoRefreshResult{generation: c.generation, status: edited, files: edited.ForView(git.Changes, "")}, time.Now())
+	if !c.marks.checked["fresh.go"] {
+		t.Fatalf("expected newly appearing files after clean state to be selected by default, got %v", c.marks.checked)
+	}
+}

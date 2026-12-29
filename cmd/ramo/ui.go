@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
 
@@ -65,10 +66,14 @@ func (c *client) sidebar(g ctx) dim {
 				}), layout.Rigid(func(g ctx) dim {
 					buttons := []layout.FlexChild{c.button(toggle, fmt.Sprintf("%s selected (%d)", action, c.checkedCount()))}
 					if c.view == git.Changes {
+						enabled := !c.busy && s.ChangedCount > 0
 						buttons = append(buttons, layout.Rigid(func(g ctx) dim {
-							return horizontal.Layout(g,
-								layout.Flexed(1, c.branchButton(&c.integration.stashAll, "Stash all changes", s.ChangedCount > 0)),
-								layout.Flexed(1, c.branchButton(&c.integration.discardAll, "Discard all…", s.ChangedCount > 0)))
+							return layout.Inset{Top: 6}.Layout(g, func(g ctx) dim {
+								return horizontal.Layout(g,
+									layout.Flexed(1, c.sidebarButton(&c.integration.stashAll, "Stash all changes", enabled)),
+									layout.Rigid(layout.Spacer{Width: 6}.Layout),
+									layout.Flexed(1, c.sidebarButton(&c.integration.discardAll, "Discard all…", enabled)))
+							})
 						}))
 					}
 					return vertical.Layout(g, buttons...)
@@ -98,6 +103,22 @@ func (c *client) sidebar(g ctx) dim {
 					return padding(0, 6, surface(c.colors.canvas, edge, 3, padding(8, 8, ed.Layout)))(g)
 				}), c.button(commit, commitLabel))
 		}))
+}
+
+func (c *client) sidebarButton(button *widget.Clickable, title string, enabled bool) layout.Widget {
+	return func(g ctx) dim {
+		bg, fg, edge := c.colors.buttonFill, c.colors.ink, c.colors.buttonEdge
+		if !enabled {
+			g = g.Disabled()
+			bg, fg, edge = c.colors.canvas, c.colors.muted, c.colors.border
+		} else if button.Hovered() {
+			bg = c.colors.selected
+		}
+		g.Constraints.Min.X = g.Constraints.Max.X
+		return button.Layout(g, surface(bg, edge, 4, padding(8, 7, func(g ctx) dim {
+			return layout.Center.Layout(g, c.title(title, 13, fg))
+		})))
+	}
 }
 
 func (c *client) deletePreviousCommitWord() {
