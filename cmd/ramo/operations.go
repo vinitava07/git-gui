@@ -26,7 +26,8 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		}()
 		return
 	}
-	if c.busy {
+	repoRoot := c.currentRepoKey()
+	if c.busy || c.taskFor(repoRoot) != nil {
 		return
 	}
 	c.stopPreview()
@@ -34,14 +35,13 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 	if edit.kind == "" {
 		c.browser.close()
 	}
-	c.busy = true
-	c.activity = actionActivity(action, c.view, edit.kind)
+	activity := actionActivity(action, c.view, edit.kind)
 	task := c.integration.pending
 	if action == integrate {
-		c.activity = "Running Git " + task.Verb + "…"
+		activity = "Running Git " + task.Verb + "…"
 	}
 	if module.action != 0 {
-		c.activity = module.progress()
+		activity = module.progress()
 		c.modules.err = nil
 		c.moduleOperationErr = nil
 	}
@@ -55,7 +55,13 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	c.operationCancel = cancel
+	badge := taskBadgeLabel(action, c.view, edit.kind, module)
+	taskID := c.startTask(repoRoot, activity, badge, cancel)
+	if repoRoot == "" {
+		c.busy = true
+		c.activity = activity
+		c.operationCancel = cancel
+	}
 	var paths []string
 	if action == toggle {
 		paths = c.marks.paths(c.stageableFiles())
@@ -164,8 +170,50 @@ func (c *client) runRepositoryAction(path string, action action, edit branchEdit
 			}
 		}
 		tab := readTab(ctx, status, v, path, revisions.selected, revisions.file)
-		r := result{lock: git.FindIndexLock(ctx, s.Root, err), generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
+		r := result{taskID: taskID, repoRoot: repoRoot, lock: git.FindIndexLock(ctx, s.Root, err), generation: generation, view: v, commitMessage: msg, uncommitted: action == uncommit && err == nil, uncommitMessage: uncommitMessage, branchStashed: branchStashed, branchSync: branchSync, status: status, data: tab.snapshot, revisions: tab.revisions, modules: tab.modules, moduleEdit: module, action: action, err: err, branchEdit: edit}
 		if status.Root != "" && (action != toggle || err != nil) {
+			r.branches, r.branchErr = git.Branches(ctx, status.Root)
+			r.remote = git.RemoteStatus(ctx, status.Root)
+		}
+		c.results <- r
+		c.win.Invalidate()
+	}()
+}
+
+func (c *client) startBackgroundSync(root, branch string, stashed bool) {
+	if root == "" || c.taskFor(root) != nil {
+		return
+	}
+	nextAction := action(syncAfterSwitch)
+	if stashed {
+		nextAction = syncAfterStashSwitch
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	activity := actionActivity(nextAction, git.Changes, "")
+	taskID := c.startTask(root, activity, taskBadgeLabel(nextAction, git.Changes, "", moduleEdit{}), cancel)
+	go func() {
+		defer cancel()
+		branchSync, err := git.SyncBranch(ctx, root, branch)
+		status := git.ReadWorkspace(ctx, root)
+		if status.Root != "" {
+			status.CountLocal(ctx)
+		}
+		tab := readTab(ctx, status, git.Changes, "", git.Revision{}, "")
+		r := result{
+			taskID:        taskID,
+			repoRoot:      root,
+			lock:          git.FindIndexLock(ctx, root, err),
+			view:          git.Changes,
+			branchStashed: stashed,
+			branchSync:    branchSync,
+			status:        status,
+			data:          tab.snapshot,
+			revisions:     tab.revisions,
+			modules:       tab.modules,
+			action:        nextAction,
+			err:           err,
+		}
+		if status.Root != "" {
 			r.branches, r.branchErr = git.Branches(ctx, status.Root)
 			r.remote = git.RemoteStatus(ctx, status.Root)
 		}
@@ -182,7 +230,25 @@ func (c *client) applyRepositoryResult(r result, now time.Time) bool {
 		}
 		return false
 	}
-	c.busy = false
+	isCurrent := c.isCurrentResult(r)
+	c.finishTask(r.repoRoot, r.taskID)
+	if !isCurrent {
+		if r.branchEdit.kind == "Switch" && r.err == nil && len(r.remote.Remotes) > 0 && r.status.Root != "" {
+			c.startBackgroundSync(r.status.Root, r.remote.Branch, r.branchStashed)
+			return false
+		}
+		if msg, outcome := backgroundResultNotice(r); msg != "" {
+			c.notice = msg
+			c.remoteOutcome = outcome
+			c.showErrorDetail = false
+			if r.err != nil {
+				c.errorDetail = remoteURL.ReplaceAllString(r.err.Error(), "[remote URL]")
+			} else {
+				c.errorDetail = ""
+			}
+		}
+		return false
+	}
 	if r.action == recoverIndex && r.err != nil {
 		r.lock = c.lock
 	}

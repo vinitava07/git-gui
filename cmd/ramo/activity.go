@@ -142,13 +142,21 @@ func (c *client) activityBar(g ctx) dim {
 		}
 	}
 	bg, fg := c.colors.raised, c.colors.ink
+	showingProgress := false
 	switch {
 	case c.busy:
 		message = c.activity
+		showingProgress = true
 	case c.remoteOutcome == outcomeSuccess:
 		bg, fg = c.colors.addBG, c.colors.added
 	case c.remoteOutcome == outcomeFailure:
 		bg, fg = c.colors.removeBG, c.colors.removed
+	}
+	if message == "" {
+		if bgSummary := c.backgroundActivitySummary(); bgSummary != "" {
+			message = bgSummary
+			showingProgress = true
+		}
 	}
 	return layout.Inset{Left: 6, Right: 6, Bottom: 8}.Layout(g, func(g ctx) dim {
 		size := g.Constraints.Constrain(image.Pt(g.Constraints.Max.X, g.Dp(38)))
@@ -164,7 +172,7 @@ func (c *client) activityBar(g ctx) dim {
 				g.Constraints.Min.X = g.Constraints.Max.X
 				return horizontal.Layout(g,
 					layout.Rigid(func(g ctx) dim {
-						if !c.busy {
+						if !showingProgress {
 							return dim{}
 						}
 						loader := material.Loader(c.theme)
@@ -176,13 +184,13 @@ func (c *client) activityBar(g ctx) dim {
 					}),
 					layout.Flexed(1, c.title(message, 14, fg)),
 					layout.Rigid(func(g ctx) dim {
-						if c.busy || c.errorDetail == "" {
+						if showingProgress || c.errorDetail == "" {
 							return dim{}
 						}
 						return c.branchButton(&c.detailsButton, "Details", true)(g)
 					}),
 					layout.Rigid(func(g ctx) dim {
-						if c.busy {
+						if showingProgress {
 							return dim{}
 						}
 						return c.dismissNotice.Layout(g, func(g ctx) dim {

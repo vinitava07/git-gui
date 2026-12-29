@@ -9,6 +9,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"os"
+	"path/filepath"
 
 	"ramo/internal/git"
 	"strings"
@@ -16,6 +17,8 @@ import (
 )
 
 type result struct {
+	taskID          int
+	repoRoot        string
 	lock            git.IndexLock
 	generation      int
 	data            git.Snapshot
@@ -39,6 +42,7 @@ type result struct {
 type selection struct {
 	path     string
 	previous string
+	cloned   bool
 	err      error
 }
 type client struct {
@@ -50,6 +54,9 @@ type client struct {
 	light                                                          bool
 	lastRepo                                                       string
 	repositories                                                   []string
+	repoSort                                                       repositorySort
+	repoDesc                                                       bool
+	repoMeta                                                       map[string]repositoryMeta
 	library                                                        repositoryMenu
 	fileMenu                                                       fileMenu
 	startupFallback                                                string
@@ -96,6 +103,10 @@ type client struct {
 	showErrorDetail                                                bool
 	busy                                                           bool
 	activity                                                       string
+	tasks                                                          map[string]*repoTask
+	nextTaskID                                                     int
+	cloneTask                                                      *repoTask
+	picking                                                        bool
 	remoteReadyAt                                                  time.Time
 	lastFetch                                                      time.Time
 	windowFocused                                                  bool
@@ -182,8 +193,30 @@ func (c *client) update(g layout.Context) {
 			c.setLines(d.text)
 		}
 	case p := <-c.picked:
-		c.busy = false
-		c.operationCancel = nil
+		c.picking = false
+		c.library.opening = ""
+		if p.cloned {
+			c.cloneTask = nil
+			if p.err != nil {
+				c.library.err = p.err.Error()
+				c.notice = "Clone failed."
+				c.errorDetail = remoteURL.ReplaceAllString(p.err.Error(), "[remote URL]")
+				c.remoteOutcome = outcomeFailure
+			} else if p.path != "" {
+				c.rememberRepository(p.path)
+				if c.busy {
+					if c.library.open {
+						c.library.sync(c.displayedRepositories())
+					}
+					c.notice = "Cloned " + filepath.Base(p.path) + "."
+					c.remoteOutcome = outcomeSuccess
+				} else {
+					c.library.close()
+					c.switchToRepository(p.path)
+				}
+			}
+			break
+		}
 		if p.err != nil {
 			if c.view == git.SubmoduleView && !c.library.open {
 				c.modules.err = p.err
@@ -194,15 +227,7 @@ func (c *client) update(g layout.Context) {
 			delete(c.library.unavailable, p.previous)
 			c.replaceRepository(p.previous, p.path)
 			c.library.close()
-			if c.dir != p.path {
-				c.message.SetText("")
-			}
-			c.marks = marks{}
-			c.moduleOperationErr = nil
-			c.browser.close()
-			c.dir = p.path
-			c.view = git.Changes
-			c.load("", reload)
+			c.switchToRepository(p.path)
 		}
 	default:
 	}
@@ -284,7 +309,7 @@ func (c *client) update(g layout.Context) {
 			if c.library.open {
 				c.library.close()
 			} else {
-				c.library.show(c.repositories)
+				c.showRepositoryMenu()
 			}
 		case 1:
 			c.load(c.state.Selected, reload)
@@ -308,7 +333,10 @@ func (c *client) update(g layout.Context) {
 	if c.updateIntegration(g, actionsBlocked) {
 		return
 	}
-	if (!actionsBlocked && (c.updatePublish(g) || c.updateRepositories(g))) ||
+	if c.updateRepositories(g) {
+		return
+	}
+	if (!actionsBlocked && c.updatePublish(g)) ||
 		c.updateMenu(g, actionsBlocked) || (!actionsBlocked && c.view != git.Conflicts && c.updateFileMenu(g)) ||
 		c.updateRevisions(g, actionsBlocked) || (!actionsBlocked && c.updateSubmodules(g)) {
 		return
@@ -353,7 +381,7 @@ func main() {
 		return
 	}
 	go func() {
-		c := client{previews: make(chan preview, 2), theme: material.NewTheme(), results: make(chan result, 8), picked: make(chan selection, 1)}
+		c := client{previews: make(chan preview, 2), theme: material.NewTheme(), results: make(chan result, 16), picked: make(chan selection, 4)}
 		c.readSettings()
 		c.theme.Face = "Segoe UI, Noto Sans, sans-serif"
 		c.setStartupRepo(os.Args[1:])
@@ -372,9 +400,7 @@ func main() {
 				if c.actions.cancelRequest != nil {
 					c.actions.cancelRequest()
 				}
-				if c.operationCancel != nil {
-					c.operationCancel()
-				}
+				c.cancelAllTasks()
 				if c.cancel != nil {
 					c.cancel()
 				}

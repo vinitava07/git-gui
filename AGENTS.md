@@ -28,7 +28,8 @@ Ramo is a native desktop Git client written in Go 1.26+ with Gio. Windows and Li
 
 ## Behavior to preserve
 
-- Keep Gio widget state on the frame loop and return background work through channels. The load and preview paths have 30-second timeouts.
+- Keep Gio widget state on the frame loop and return background work through channels. Repository operations are locked per repository so users can switch to and operate on other repositories while slow tasks (such as push, fetch, pull, or clone) run in the background. The load and preview paths have 30-second timeouts.
+- Base UX requirement: buttons and interactive controls must keep a stable size when clicked, toggled, or changing state (such as showing/hiding direction icons or changing labels), avoiding layout shifts unless an exception is explicitly requested.
 - The preview path identifies one file. The checkbox set identifies the files for batch staging or unstaging. **Select all** changes that set. **Commit staged** commits the full Git index, including entries staged outside Ramo.
 - Changes compares the index with the working tree. Staged compares HEAD with the index. Untracked files use a no-index diff. Both layouts derive from the same preview. History displays up to 60 commits.
 - Route Git invocations through the adapter. It runs Git directly with separate arguments and the repository as its working directory. Batch staging passes literal, NUL-separated paths over stdin. Preserve handling for spaces and pathspec characters, as well as unstaging before the first commit.

@@ -9,7 +9,9 @@ Use the sun or moon beside **Refresh** to switch between neutral dark and light 
 
 ## Repositories
 
-Open **Repositories** from the toolbar. Click a saved repository to switch to it, or use **Add local…** to track another folder. If a saved repository moved, use **Locate…** to choose its new location. **Remove** deletes the saved entry from Ramo's list and leaves the files on disk.
+Open **Repositories** from the toolbar. The active repository is highlighted with a **Current** badge and its checked-out branch, and long lists scroll to keep it visible. Click a saved repository to switch to it, or use **Add local…** to track another folder. If a saved repository moved, use **Locate…** to choose its new location. **Remove** deletes the saved entry from Ramo's list and leaves the files on disk.
+
+Choose **Manual**, **Recent**, **Added**, or **A–Z** in the order bar to sort saved repositories. Click the active preset again to reverse its direction (for example, **A–Z** ↔ **Z–A** or oldest ↔ newest added/cloned). Drag a repository's handle or use its up/down arrows to reorder entries manually; manual reordering switches the order mode to **Manual** and saves your arrangement in `Ramo/settings.json`.
 
 Choose **Clone…**, enter an HTTP, HTTPS, or SSH Git URL, then choose a parent folder. Ramo creates a new child folder named after the repository, opens the clone, and adds it to the list. Git uses the credentials configured on your machine. The destination folder must have a new name within the selected parent.
 
@@ -35,7 +37,7 @@ In **History**, choose **Commit graph** to see commit dots joined by colored bra
 
 Ramo checks for external edits about every ten seconds while focused and every thirty seconds in the background. Returning to the window triggers a refresh. **Changes** and **Staged** remember their own selections and scroll positions when you switch tabs. A commit includes every staged file, including files staged outside Ramo.
 
-While a repository operation runs, you can still switch tabs, browse files and commits, and resize the panes. Repository actions become available again when the operation finishes.
+While a repository operation runs, you can still switch tabs, browse files and commits, resize the panes, and open **Repositories** to switch to or work in another repository. Operations are locked per repository: background tasks (such as pushing, fetching, or cloning) continue running and report completion in the status bar without blocking other repositories.
 
 Double-click a file to open its working copy in the system's default app. Right-click a file to **Stash changes** or **Discard changes**. Stash saves that file's changes in the repository's Git stash. Discard asks for confirmation and restores a tracked file from the index, keeping its staged version. Discarding an untracked file deletes it.
 

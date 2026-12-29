@@ -292,7 +292,7 @@ func (c *client) draw(g ctx) {
 	if !c.busy && c.publish.open {
 		c.drawPublish(g)
 	}
-	if !c.busy && c.library.open {
+	if c.library.open {
 		c.drawRepositories(g)
 	}
 	if c.browser.open {

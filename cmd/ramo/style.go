@@ -87,7 +87,7 @@ func (c *client) title(s string, size unit.Sp, fg uint32) layout.Widget {
 }
 
 func busyToolbarAction(i action) bool {
-	return i == 0 || i == 1 || i == commit || i == toggle || isRemoteAction(i)
+	return i == 1 || i == commit || i == toggle || isRemoteAction(i)
 }
 
 func (c *client) button(i action, s string) layout.FlexChild {
