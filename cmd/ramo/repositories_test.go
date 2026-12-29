@@ -201,6 +201,11 @@ func TestRepositoryMenuLayout(t *testing.T) {
 	if !slices.Equal(c.library.order, []string{second, first}) {
 		t.Fatalf("expected A-Z order [%s %s], got %v", second, first, c.library.order)
 	}
+	ops.Reset()
+	cardCtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(600, 120)}}
+	if cardDim := c.repositoryCard(cardCtx, 0, "main", true, false); cardDim.Size.X > 600 {
+		t.Fatalf("repository card overflowed available width: got %d, max 600", cardDim.Size.X)
+	}
 
 	// Clicking Move Down on the first row swaps rows and switches to Manual.
 	c.library.rows[0].down.Click()

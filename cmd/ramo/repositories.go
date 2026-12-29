@@ -676,9 +676,11 @@ func (c *client) repositoryCard(g ctx, idx int, activeBranch string, canReorder,
 		detail, detailColor = "Unavailable · "+path, c.colors.removed
 	}
 
-	interactive := g
-	if m.dragging {
-		interactive = g.Disabled()
+	disableIfDragging := func(g ctx) ctx {
+		if m.dragging {
+			return g.Disabled()
+		}
+		return g
 	}
 
 	rowContent := func(g ctx) dim {
@@ -701,7 +703,7 @@ func (c *client) repositoryCard(g ctx, idx int, activeBranch string, canReorder,
 		}
 		parts = append(parts,
 			layout.Flexed(1, func(g ctx) dim {
-				return row.open.Layout(interactive, padding(4, 5, func(g ctx) dim {
+				return row.open.Layout(disableIfDragging(g), padding(4, 5, func(g ctx) dim {
 					icon, iconColor := buttonIcons[0], c.colors.muted
 					if isCurrent {
 						icon, iconColor = repoCurrentIcon, c.colors.primary
@@ -757,15 +759,15 @@ func (c *client) repositoryCard(g ctx, idx int, activeBranch string, canReorder,
 		if canReorder {
 			parts = append(parts,
 				layout.Rigid(func(g ctx) dim {
-					return c.repositoryIconButton(&row.up, repoMoveUpIcon, "Move repository up", !m.dragging && idx > 0)(interactive)
+					return c.repositoryIconButton(&row.up, repoMoveUpIcon, "Move repository up", !m.dragging && idx > 0)(disableIfDragging(g))
 				}),
 				layout.Rigid(func(g ctx) dim {
-					return c.repositoryIconButton(&row.down, repoMoveDnIcon, "Move repository down", !m.dragging && idx < len(m.order)-1)(interactive)
+					return c.repositoryIconButton(&row.down, repoMoveDnIcon, "Move repository down", !m.dragging && idx < len(m.order)-1)(disableIfDragging(g))
 				}))
 		}
 		parts = append(parts,
-			layout.Rigid(func(g ctx) dim { return c.branchButton(&row.locate, "Locate…", !m.dragging)(interactive) }),
-			layout.Rigid(func(g ctx) dim { return c.branchButton(&row.remove, "Remove", !m.dragging)(interactive) }))
+			layout.Rigid(func(g ctx) dim { return c.branchButton(&row.locate, "Locate…", !m.dragging)(disableIfDragging(g)) }),
+			layout.Rigid(func(g ctx) dim { return c.branchButton(&row.remove, "Remove", !m.dragging)(disableIfDragging(g)) }))
 		return horizontal.Layout(g, parts...)
 	}
 
